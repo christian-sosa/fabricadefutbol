@@ -1,17 +1,17 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render as renderUi, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RankingTableQuery } from "@/components/ranking/ranking-table-query";
 import type { PlayerComputedStats } from "@/types/domain";
-import { useOrganizationStandingsQuery } from "@/lib/query/hooks";
 
-vi.mock("@/lib/query/hooks", () => ({
-  useOrganizationStandingsQuery: vi.fn(({ initialData }) => ({
-    data: initialData,
-    isFetching: false
-  }))
-}));
+function render(element: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  renderUi(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  return client;
+}
 
 const players: PlayerComputedStats[] = [
   {
@@ -126,14 +126,42 @@ describe("RankingTableQuery", () => {
     await user.click(within(mobileCard as HTMLElement).getByLabelText(/^Estadísticas de Gabi Lamine:/));
     expect(within(mobileCard as HTMLElement).getByRole("img", { name: /sin partidos jugados/ })).toBeInTheDocument();
   });
+
+  it("muestra PJ, figuras y puntos en la fila móvil y conserva el detalle al cambiar el orden", async () => {
+    const user = userEvent.setup();
+    const lucas = { ...players[0], mvpCount: 0, lastPlayedAt: "2027-01-10T20:00:00Z", matchesSinceLastPlayed: 0 };
+    render(<RankingTableQuery initialPlayers={[lucas, players[1]]} organizationId="org-1" />);
+    const summary = screen.getByLabelText(/^Estadísticas de LucasDias:/);
+    expect(within(summary).getByText("6")).toBeVisible();
+    expect(within(summary).getByText("0")).toBeVisible();
+    expect(within(summary).getByText("1030")).toBeVisible();
+    const row = within(summary.closest("article")!);
+    expect(row.getByText("10/01/2027")).not.toBeVisible();
+    await user.click(summary);
+    expect(row.getByText("10/01/2027")).toBeVisible();
+    expect(row.getByRole("button", { name: "Ver foto de LucasDias" })).toBeVisible();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Ordenar ranking por" }), "pj");
+    const leader = screen.getAllByRole("article")[0];
+    expect(leader).toHaveTextContent("LucasDias");
+    expect(within(leader).getByText("PG")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cambiar a orden ascendente" }));
+    expect(screen.getAllByRole("article")[0]).toHaveTextContent("GonzaMastro");
+    expect(row.getByText("10/01/2027")).toBeVisible();
+  });
+
   it("conserva el ranking disponible y permite reintentar un error de actualización", async () => {
-    const refetch = vi.fn();
-    vi.mocked(useOrganizationStandingsQuery).mockReturnValueOnce({ data: players, isFetching: false, isError: true, refetch } as unknown as ReturnType<typeof useOrganizationStandingsQuery>);
-    render(<RankingTableQuery initialPlayers={players} organizationId="org-1" />);
-    expect(screen.getByRole("alert")).toHaveTextContent("últimos datos disponibles");
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: "Sin conexión" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ standings: [players[2]] }));
+    vi.stubGlobal("fetch", fetcher);
+    const client = render(<RankingTableQuery initialPlayers={players} organizationId="org-1" />);
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByRole("alert")).toHaveTextContent("últimos datos disponibles");
     expect(getBodyRows()[0]).toHaveTextContent("GonzaMastro");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(refetch).toHaveBeenCalledOnce();
+    await waitFor(() => expect(getBodyRows()[0]).toHaveTextContent("Gabi Lamine"));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("excluye inactivos sin cambiar los puestos y mantiene lesionados en ambas vistas", async () => {
@@ -176,7 +204,7 @@ describe("RankingTableQuery", () => {
     expect(screen.getByLabelText(/^Estadísticas de GonzaMastro: puesto 1,/)).toBeInTheDocument();
   });
 
-  it("muestra la fecha de cancha sin correr el día al consultar otra temporada y distingue sin debut", () => {
+  it("muestra la fecha de cancha sin correr el día al consultar otra temporada y distingue sin debut", async () => {
     const activityPlayers: PlayerComputedStats[] = [
       { ...players[0], lastPlayedAt: "2026-09-18T01:00:00.000Z", matchesSinceLastPlayed: 8, isAbsent: true },
       { ...players[1], matchesPlayed: 0, lastPlayedAt: null, matchesSinceLastPlayed: 1, isAbsent: true }
@@ -190,6 +218,15 @@ describe("RankingTableQuery", () => {
     expect(screen.getByRole("checkbox", { name: "Excluir inactivos" })).toHaveAccessibleDescription(
       "Inactivo: 8 partidos finalizados seguidos sin jugar o 1 mes calendario desde el último partido. Sin debut, se considera inactivo. Los lesionados siguen visibles. La actividad es actual, independientemente de la temporada elegida."
     );
+    const help = screen.getByRole("button", { name: "Cómo se determina la inactividad" });
+    const description = screen.getByText(/^Inactivo: 8 partidos/);
+    expect(description).not.toBeVisible();
+    await userEvent.click(help);
+    expect(help).toHaveAttribute("aria-expanded", "true");
+    expect(description).toBeVisible();
+    await userEvent.click(help);
+    expect(description).not.toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Excluir inactivos" })).not.toBeChecked();
   });
 
   it("filtra la inactividad por un mes aunque no haya nuevos partidos y conserva al lesionado", async () => {

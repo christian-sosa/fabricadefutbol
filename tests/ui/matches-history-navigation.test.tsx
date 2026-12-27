@@ -27,7 +27,7 @@ function mountHistory(initialPage = 1, initialData = pageData(initialPage)) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 600_000 } } });
   clients.push(client);
   return render(<QueryClientProvider client={client}>
-    <MatchesHistoryQueryTable organizationId="group-1" organizationSlug="la-banda" season="all" initialPage={initialPage} initialData={initialData} />
+    <MatchesHistoryQueryTable organizationId="group-1" organizationSlug="la-banda" season="all" seasons={[]} initialPage={initialPage} initialData={initialData} />
   </QueryClientProvider>);
 }
 
@@ -78,6 +78,7 @@ describe("history navigation", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls.every(([url]) => String(url).includes("page=2&"))).toBe(true);
     expect(screen.getAllByRole("link", { name: "Ver detalle" })[0]).toHaveAttribute("href", "/matches/match-2?org=la-banda&season=all&page=2");
+    expect(screen.getByRole("link", { name: "Ver calendario" })).toHaveAttribute("href", "/matches?org=la-banda&season=all&page=2&view=calendar");
   });
 
   it("restores the page when navigating Back and Forward", async () => {
@@ -121,9 +122,28 @@ describe("history navigation", () => {
       <MatchesHistoryQueryTable organizationId="group-1" organizationSlug="la-banda" season="all" initialPage={99999} initialData={emptyPage} />
     </QueryClientProvider>);
     expect(screen.getByText("Página 99999 · 2 partidos")).toBeInTheDocument();
-    expect(screen.getAllByText("No hay partidos en esta página.")).toHaveLength(2);
+    expect(screen.getByText("No hay partidos en esta página.")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Volver al inicio del historial" }));
     await screen.findByText("Página 1 de 3 · 30 partidos");
     expect(window.location.search).toBe("?org=la-banda&season=all");
+  });
+  it("links to the previous season when the new year has no matches", () => {
+    const previous = "10000000-0000-4000-8000-000000102026";
+    const client = new QueryClient();
+    clients.push(client);
+    window.history.replaceState(null, "", "/matches?org=la-banda");
+    render(<QueryClientProvider client={client}>
+      <MatchesHistoryQueryTable organizationId="group-1" organizationSlug="la-banda"
+        seasons={[
+          { id: "current", label: "Temporada 2027", durationMonths: 12, startsAt: "2027-01-01", endsAt: "2027-12-31", status: "active" },
+          { id: previous, label: "Temporada 2026", durationMonths: 12, startsAt: "2026-01-01", endsAt: "2026-12-31", status: "closed" }
+        ]}
+        initialData={{ organizationId: "group-1", matches: [], pagination: {
+          page: 1, pageSize: 10, totalCount: 0, totalPages: 1, hasNextPage: false, hasPreviousPage: false
+        } }} />
+    </QueryClientProvider>);
+    expect(screen.getByText("No hay partidos en 2027.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Ver partidos de 2026" }))
+      .toHaveAttribute("href", `/matches?org=la-banda&season=${previous}`);
   });
 });

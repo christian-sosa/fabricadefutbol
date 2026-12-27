@@ -6,7 +6,7 @@ vi.mock("@/lib/supabase/server", () => ({ createSupabaseServerClient: vi.fn() })
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 
-import { getPlayersWithStats } from "@/lib/queries/public";
+import { getPlayersWithStats, getRankingWithMatchCount } from "@/lib/queries/public";
 import type { PlayerComputedStats } from "@/types/domain";
 import { createFakeSupabase } from "../helpers/fake-supabase";
 
@@ -100,14 +100,17 @@ describe("player activity when the selected season is missing", () => {
   it("resets seasonal points at Buenos Aires rollover while preserving current activity", async () => {
     publicClient.mockReturnValue(activityFixture({ december: true }).client);
     vi.setSystemTime(new Date("2027-01-01T02:59:59Z"));
-    const beforeRollover = await getPlayersWithStats(ORG_ID, { season: "current" });
+    const { players: beforeRollover, matchCount } = await getRankingWithMatchCount(ORG_ID, "current");
+    expect(matchCount).toBe(2);
     expect(beforeRollover.find((player) => player.playerId === "player-one")).toMatchObject({
       currentRating: 1100, matchesPlayed: 1, mvpCount: 1, goals: 2, isAbsent: false
     });
 
     vi.setSystemTime(new Date("2027-01-01T03:00:00Z"));
-    const afterRollover = await getPlayersWithStats(ORG_ID, { season: "current" });
-    const historical = await getPlayersWithStats(ORG_ID, { season: "all" });
+    const { players: afterRollover, matchCount: currentCount } = await getRankingWithMatchCount(ORG_ID, "current");
+    const { players: historical, matchCount: totalCount } = await getRankingWithMatchCount(ORG_ID, "all");
+    expect(currentCount).toBe(0);
+    expect(totalCount).toBe(2);
 
     expectEmptySeasonStats(afterRollover);
     expect(activityByPlayer(afterRollover)).toEqual(activityByPlayer(beforeRollover));

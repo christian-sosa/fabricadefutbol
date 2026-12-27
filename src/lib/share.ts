@@ -15,6 +15,7 @@ export type GroupWhatsAppShareParams = {
 export type RankingWhatsAppShareParams = {
   groupName: string;
   rankingUrl: string;
+  period?: string;
 };
 
 export type WhatsAppShareTarget = "mobile" | "web";
@@ -57,10 +58,11 @@ export function buildGroupWhatsAppMessage({ groupName, groupUrl }: GroupWhatsApp
 
 export function buildRankingWhatsAppMessage({
   groupName,
-  rankingUrl
+  rankingUrl,
+  period
 }: RankingWhatsAppShareParams) {
   return [
-    `${WHATSAPP_SHARE_EMOJIS.trophy} Ranking actualizado de ${groupName}`,
+    `${WHATSAPP_SHARE_EMOJIS.trophy} Ranking actualizado de ${groupName}${period ? ` · ${period}` : ""}`,
     "",
     `${WHATSAPP_SHARE_EMOJIS.chart} Tabla de posiciones, rendimiento y estadisticas:`,
     rankingUrl

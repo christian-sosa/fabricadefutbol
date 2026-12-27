@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { publicClient } = vi.hoisted(() => ({ publicClient: vi.fn() }));
@@ -45,7 +45,29 @@ describe("season filter links with legacy annual seasons", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute("aria-current", "page");
     expect(links[0]).toHaveAttribute("href", "/ranking?org=grupo-local");
-    expect(screen.getByRole("link", { name: "Historico" }))
+    expect(links[0]).toHaveTextContent(/^2026$/);
+    expect(screen.getByRole("link", { name: "Histórico" }))
       .toHaveAttribute("href", "/ranking?org=grupo-local&season=all");
+  });
+
+  it("keeps the selected older season in the middle and opens every previous year in calendar mode", async () => {
+    const [active] = await getOrganizationSeasons(ORG_ID);
+    const previous = ["2025", "2024", "2023"].map((year) => ({
+      ...active, id: `10000000-0000-4000-8000-00000000${year}`, label: `Temporada ${year}`, status: "closed" as const,
+      startsAt: `${year}-01-01`, endsAt: `${year}-12-31`
+    }));
+    render(<SeasonFilterLinks basePath="/matches" currentSeason={previous[1].id} organizationSlug="grupo-local"
+      seasons={[active, ...previous]} view="calendar" />);
+    const toggle = screen.getByRole("button", { name: /2024/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    fireEvent.click(toggle);
+    expect(screen.getByRole("link", { name: "Temporada 2024" })).toHaveAttribute("aria-current", "page");
+    const older = screen.getByRole("link", { name: "Temporada 2023" });
+    expect(older).toHaveAttribute("href", `/matches?org=grupo-local&season=${previous[2].id}&view=calendar`);
+    older.focus();
+    fireEvent.keyDown(older, { key: "Escape" });
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 });

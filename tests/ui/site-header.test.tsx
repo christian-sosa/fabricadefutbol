@@ -89,6 +89,22 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("button", {name: "Abrir menu"})).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("conserva la temporada del ranking al abrir el historial desde escritorio y desde el menú móvil", async () => {
+    const user = userEvent.setup();
+    const season = "9f10c1e5-6e8b-4b82-87d8-3257351af7c8";
+    mocks.pathname = "/ranking";
+    mocks.searchParams = new URLSearchParams({ org: "grupo-a", season });
+    mocks.unavailable = true;
+    render(<SiteHeader />);
+
+    const href = `/matches?season=${season}&org=grupo-a&module=groups`;
+    expect(await screen.findByRole("link", { name: "Historial" })).toHaveAttribute("href", href);
+    await user.click(screen.getByRole("button", { name: "Abrir menu" }));
+    const links = screen.getAllByRole("link", { name: "Historial" });
+    expect(links).toHaveLength(2);
+    links.forEach((link) => expect(link).toHaveAttribute("href", href));
+  });
+
   it("conserva la cuenta visible y permite reintentar si signOut devuelve un error", async () => {
     const user = userEvent.setup();
     mocks.signOut.mockResolvedValueOnce({error: {message: "Network error"}});
