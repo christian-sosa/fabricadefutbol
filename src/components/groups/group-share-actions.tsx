@@ -14,6 +14,7 @@ type GroupShareActionsProps = {
   groupName: string;
   groupUrl?: string;
   rankingUrl?: string;
+  rankingPeriod?: string;
   source: string;
 };
 
@@ -30,6 +31,7 @@ export function GroupShareActions({
   groupName,
   groupUrl,
   rankingUrl,
+  rankingPeriod,
   source
 }: GroupShareActionsProps) {
   if (!groupUrl && !rankingUrl) return null;
@@ -40,12 +42,20 @@ export function GroupShareActions({
         <Button
           onClick={() => {
             trackAnalyticsEvent(GROWTH_EVENTS.rankingShared, { source });
-            openWhatsApp(buildRankingWhatsAppMessage({ groupName, rankingUrl }));
+            openWhatsApp(buildRankingWhatsAppMessage({ groupName, rankingUrl, period: rankingPeriod }));
           }}
+          aria-label="Compartir ranking"
+          className={rankingPeriod ? "gap-1.5 border-transparent bg-transparent px-1 text-xs text-accent sm:border-slate-700 sm:bg-card sm:px-4 sm:text-sm sm:text-slate-100" : undefined}
           type="button"
           variant="secondary"
         >
-          Compartir ranking
+          {rankingPeriod ? <>
+            <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+              <circle cx="6" cy="12" r="3" /><circle cx="18" cy="5" r="3" /><circle cx="18" cy="19" r="3" />
+              <path d="m8.5 10.5 7-4m-7 7 7 4" />
+            </svg>
+            <span>Compartir<span className="hidden sm:inline"> ranking</span></span>
+          </> : "Compartir ranking"}
         </Button>
       ) : null}
       {groupUrl ? (

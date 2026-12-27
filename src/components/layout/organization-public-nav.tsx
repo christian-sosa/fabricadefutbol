@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { ORGANIZATION_PUBLIC_NAV_ITEMS } from "@/lib/constants";
+import { parseMatchHistorySeason } from "@/lib/match-history-navigation";
 import type { PublicModuleContext } from "@/lib/org";
 import { withPublicQuery } from "@/lib/org";
 import { cn } from "@/lib/utils";
@@ -27,10 +28,13 @@ export function OrganizationPublicNav({
   organizationKey,
   season
 }: OrganizationPublicNavProps) {
+  const period = organizationKey ? parseMatchHistorySeason(season) : "current";
+
   return (
     <nav aria-label="Contenido del grupo" className={cn("grid grid-cols-4 gap-1 rounded-xl border border-border bg-card p-1", className)}>
       {ORGANIZATION_PUBLIC_NAV_ITEMS.map((item) => {
         const active = isActivePath(currentPath, item.href);
+        const keepSeason = period !== "current" && (item.href === "/ranking" || item.href === "/matches");
 
         return (
           <Link
@@ -42,7 +46,7 @@ export function OrganizationPublicNav({
                 : "text-slate-300 hover:bg-slate-800 hover:text-foreground",
               itemClassName
             )}
-            href={withPublicQuery(season && season !== "current" ? `${item.href}?season=${encodeURIComponent(season)}` : item.href, {
+            href={withPublicQuery(keepSeason ? `${item.href}?season=${encodeURIComponent(period)}` : item.href, {
               organizationKey,
               module
             })}

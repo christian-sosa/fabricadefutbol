@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RankingActionsRow } from "@/components/ranking/ranking-actions-row";
@@ -14,7 +14,7 @@ describe("RankingActionsRow", () => {
         currentSeason="current"
         groupName="La cantera de LQ"
         organizationSlug="la-cantera-de-lq"
-        rankingShareUrl="https://fabricadefutbol.com.ar/ranking?org=la-cantera-de-lq"
+        matchCount={3}
         seasons={[
           {
             id: "season-2026",
@@ -32,5 +32,29 @@ describe("RankingActionsRow", () => {
     const shareButton = screen.getByRole("button", { name: "Compartir ranking" });
 
     expect(filters.parentElement).toContainElement(shareButton);
+  });
+
+  const activeId = "10000000-0000-4000-8000-000000002026";
+  const closedId = "10000000-0000-4000-8000-000000002025";
+  it.each([
+    ["current", activeId, "Temporada 2026"],
+    ["all", "all", "Histórico"],
+    [closedId, closedId, "Temporada 2025"]
+  ])("comparte el período %s y el grupo que se ven en pantalla", (currentSeason, expected, label) => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<RankingActionsRow currentSeason={currentSeason} groupName="Mi grupo" organizationSlug="mi-grupo"
+      matchCount={1} seasons={["2026", "2025"].map((year) => ({
+        id: year === "2026" ? activeId : closedId, label: `Temporada ${year}`, startsAt: `${year}-01-01`, endsAt: `${year}-12-31`,
+        durationMonths: 12, status: year === "2026" ? "active" : "closed"
+      }))} />);
+    fireEvent.click(screen.getByRole("button", { name: "Compartir ranking" }));
+    const message = new URL(String(open.mock.calls[0][0])).searchParams.get("text")!;
+    const ranking = new URL(message.split("\n").at(-1)!);
+    expect(ranking.pathname).toBe("/ranking");
+    expect(ranking.searchParams.get("org")).toBe("mi-grupo");
+    expect(message).toContain(label);
+    expect(ranking.searchParams.get("season")).toBe(expected);
+    expect(ranking.searchParams.get("utm_source")).toBe("whatsapp");
+    expect(screen.getByText("1 partido")).toBeVisible();
   });
 });

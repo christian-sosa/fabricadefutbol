@@ -549,11 +549,18 @@ export async function getRankingPlayers(organizationId: string | null) {
 
 async function getPlayersWithStatsLive(
   organizationId: string | null,
+  options?: { season?: SeasonFilterInput }
+) {
+  return (await getLiveRanking(organizationId, options)).players;
+}
+
+async function getLiveRanking(
+  organizationId: string | null,
   options?: {
     season?: SeasonFilterInput;
   }
 ) {
-  if (!organizationId) return [];
+  if (!organizationId) return { players: [], matchCount: 0 };
 
   const supabase = createSupabasePublicClient();
   const [seasonFilter, players, finishedMatches] = await Promise.all([
@@ -579,8 +586,9 @@ async function getPlayersWithStatsLive(
   const activityByPlayer = calculatePlayerActivity(players, allFinishedWithTeams);
 
   if (seasonFilter.mode === "empty") {
-    return calculatePlayerStats({ players: players.map((player) => ({ ...player, current_rating: 1000 })), finishedMatches: [] })
+    const emptyStandings = calculatePlayerStats({ players: players.map((player) => ({ ...player, current_rating: 1000 })), finishedMatches: [] })
       .map((stats) => ({ ...stats, ...activityByPlayer.get(stats.playerId) }));
+    return { players: emptyStandings, matchCount: 0 };
   }
 
   const finishedWithTeams = seasonFilter.mode === "season"
@@ -595,11 +603,24 @@ async function getPlayersWithStatsLive(
     }));
   }
 
-  return calculatePlayerStats({
+  const standings = calculatePlayerStats({
     players: playersForStats,
     finishedMatches: finishedWithTeams,
     matchPlayerStats: matchPlayerStats ?? []
   }).map((stats) => ({ ...stats, ...activityByPlayer.get(stats.playerId) }));
+  return { players: standings, matchCount: matchIds.length };
+}
+
+export async function getRankingWithMatchCount(organizationId: string | null, season: string) {
+  if (!organizationId || season !== "all") return getLiveRanking(organizationId, { season });
+
+  // Historical standings can come from a snapshot. No single player necessarily played every match.
+  const [players, result] = await Promise.all([
+    getPlayersWithStats(organizationId, { season }),
+    createSupabasePublicClient().from("matches").select("id", { head: true, count: "exact" })
+      .eq("organization_id", organizationId).eq("status", "finished")
+  ]);
+  return { players, matchCount: result.error ? null : result.count };
 }
 
 export async function getPlayersWithStats(

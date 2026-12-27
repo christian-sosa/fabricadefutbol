@@ -47,8 +47,8 @@ test("mantiene la organizacion al navegar por la parte publica", async ({ page }
 });
 
 type Standing = { playerId: string; playerName: string; currentRating: number; mvpCount: number; matchesPlayed: number };
-async function standingsFor(page: Page) {
-  const response = await page.request.get(`/api/organizations/${E2E_ORGANIZATION_ID}/standings?season=current`);
+async function standingsFor(page: Page, season: "current" | "all" = "current") {
+  const response = await page.request.get(`/api/organizations/${E2E_ORGANIZATION_ID}/standings?season=${season}`);
   expect(response.ok()).toBe(true);
   return (await response.json() as {standings: Standing[]}).standings;
 }
@@ -112,7 +112,8 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   await page.setViewportSize({ width: 320, height: originalViewport.height });
   await page.goto(`/admin/matches/new?org=${ORG_SLUG}`);
 
-  await page.locator('input[name="scheduledDate"]').fill(getCurrentMatchDateInput());
+  const firstDate = getCurrentMatchDateInput();
+  await page.locator('input[name="scheduledDate"]').fill(firstDate);
   await page.locator('input[name="scheduledTime"]').fill("20:00");
   await page.locator('select[name="modality"]').selectOption("5v5");
 
@@ -292,6 +293,20 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   await otherTab.close();
 
   await page.goto(`/admin/matches/new?repeat=${matchId}&org=${ORG_SLUG}`);
+  const nextWeek = new Date(firstDate);
+  nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
+  const repeatDate = nextWeek.toISOString().slice(0, 10);
+  await expect(page.locator('input[name="scheduledDate"]')).toHaveValue(repeatDate);
+  // A weekly repeat in late December belongs to January's season. Only the
+  // historical standings always include both matches, even after a correction.
+  const sameSeason = firstDate.slice(0, 4) === repeatDate.slice(0, 4);
+  const expectPointsByPeriod = async (first: Record<string, number>, both: Record<string, number>) => {
+    const [current, history] = await Promise.all([standingsFor(page), standingsFor(page, "all")]);
+    expect(points(current)).toEqual(sameSeason ? both : first);
+    expect(points(history)).toEqual(both);
+    expect(current.map(({ matchesPlayed }) => matchesPlayed)).toEqual(E2E_PLAYER_IDS.map(() => sameSeason ? 2 : 1));
+    expect(history.map(({ matchesPlayed }) => matchesPlayed)).toEqual(E2E_PLAYER_IDS.map(() => 2));
+  };
   await expect(page.locator('select[name="modality"]')).toHaveValue("5v5");
   await expect(page.locator('input[name="playerIds"]:checked')).toHaveCount(10);
   for (const index of [0, 5]) await expect(page.locator(`input[name="goalkeeperPlayerIds"][value="${E2E_PLAYER_IDS[index]}"]`)).toBeChecked();
@@ -308,14 +323,14 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   await page.locator('input[name="scoreB"]').fill("0");
   await page.getByRole("button", {name: "Guardar resultado y finalizar", exact: true}).click();
   await expect(page.getByText("Resultado guardado.", {exact: true})).toBeVisible();
-  expect(points(await standingsFor(page))).toEqual(expectedLaterPoints);
+  await expectPointsByPeriod(expectedFirstPoints, expectedLaterPoints);
   await page.goto(resultUrl);
   await page.locator('input[name="scoreA"]').fill("0");
   await page.getByRole("button", {name: "Guardar correccion", exact: true}).click();
   await expect(page.getByText("Resultado guardado.", {exact: true})).toBeVisible();
   const correctedFirstPoints = expectedPointsAfterWin(firstTeams, "B", initialPoints);
   const expectedCorrectedPoints = expectedPointsAfterWin(laterTeams, "A", correctedFirstPoints);
-  expect(points(await standingsFor(page))).toEqual(expectedCorrectedPoints);
+  await expectPointsByPeriod(correctedFirstPoints, expectedCorrectedPoints);
   await page.goto(`/matches/${laterMatchId}?org=${ORG_SLUG}`);
   await expect(page.getByRole("group", { name: "Negro 2, Blanco 0", exact: true })).toBeVisible();
 });

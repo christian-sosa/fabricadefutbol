@@ -39,38 +39,13 @@ const RECENT_RESULT_STYLES: Record<PlayerRecentResult, { label: string; classNam
 };
 
 const RECENT_RESULTS_LIMIT = 5;
+const MOBILE_COLUMNS = "grid grid-cols-[1.25rem_minmax(0,1fr)_2rem_3rem_2.75rem_1rem] items-center gap-x-0.5 px-2 min-[370px]:gap-x-1.5 min-[370px]:px-3 sm:grid-cols-[2rem_minmax(0,1fr)_4rem_5rem_5rem_1rem]";
 
 const STAT_CARDS = [
-  {
-    key: "matchesPlayed",
-    label: "PJ",
-    value: (player: PlayerComputedStats) => player.matchesPlayed,
-    className: "text-slate-100"
-  },
-  {
-    key: "wins",
-    label: "PG",
-    value: (player: PlayerComputedStats) => player.wins,
-    className: "text-slate-100"
-  },
-  {
-    key: "draws",
-    label: "PE",
-    value: (player: PlayerComputedStats) => player.draws,
-    className: "text-slate-100"
-  },
-  {
-    key: "losses",
-    label: "PP",
-    value: (player: PlayerComputedStats) => player.losses,
-    className: "text-slate-100"
-  },
-  {
-    key: "mvpCount",
-    label: "Figuras",
-    value: (player: PlayerComputedStats) => player.mvpCount ?? 0,
-    className: "text-amber-200"
-  }
+  { key: "matchesPlayed", label: "PJ" },
+  { key: "wins", label: "PG" },
+  { key: "draws", label: "PE" },
+  { key: "losses", label: "PP" }
 ] as const;
 
 type SortKey = "rank" | "player" | "rating" | "pj" | "pg" | "pe" | "pp" | "mvp";
@@ -211,7 +186,7 @@ function PlayerActivity({ player }: { player: PlayerComputedStats }) {
   }
 
   return (
-    <span className="mt-1 block space-y-1 text-xs font-normal text-muted">
+    <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal text-muted">
       {player.isInjured ? <PlayerInjuryBadge /> : isAbsent ? (
         <span className="inline-flex rounded-md border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-medium text-amber-200">Inactivo</span>
       ) : null}
@@ -236,6 +211,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
   const [sortKey, setSortKey] = useState<SortKey>("rank");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [excludeAbsent, setExcludeAbsent] = useState(false);
+  const [showActivityHelp, setShowActivityHelp] = useState(false);
   const activityDescriptionId = useId();
   const absentCount = players.filter((player) => player.isAbsent && !player.isInjured).length;
 
@@ -268,70 +244,117 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
     <Card className="overflow-hidden border-slate-800 bg-slate-900/85 p-0">
       <QueryFeedback error={isError} fetching={isFetching} hasData={Boolean(players.length)} onRetry={refetch} />
 
-      <div className="space-y-2 border-b border-slate-800 p-3 lg:px-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800/50">
-            <input
-              aria-describedby={activityDescriptionId}
-              checked={excludeAbsent}
-              className="h-4 w-4 accent-emerald-400"
-              onChange={(event) => setExcludeAbsent(event.target.checked)}
-              type="checkbox"
-            />
-            Excluir inactivos
-            {absentCount > 0 ? <span aria-hidden="true" className="text-xs text-muted">({absentCount})</span> : null}
-          </label>
-          {excludeAbsent ? <p aria-live="polite" className="text-xs text-muted">Mostrando {sortedPlayers.length} de {players.length} jugadores · Se conservan los puestos</p> : null}
+      <div className="border-b border-slate-800 pl-2 min-[370px]:pl-3 lg:px-4">
+        <div className="flex flex-wrap items-center justify-between">
+          <div className="flex items-center">
+            <label className="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-200 min-[370px]:text-sm">
+              <input
+                aria-describedby={activityDescriptionId}
+                checked={excludeAbsent}
+                className="h-4 w-4 accent-emerald-400"
+                onChange={(event) => setExcludeAbsent(event.target.checked)}
+                type="checkbox"
+              />
+              Excluir inactivos
+              {absentCount > 0 ? <span aria-hidden="true" className="hidden text-xs text-muted min-[370px]:inline">({absentCount})</span> : null}
+            </label>
+            <button
+              aria-controls={activityDescriptionId}
+              aria-expanded={showActivityHelp}
+              aria-label="Cómo se determina la inactividad"
+              className="inline-flex h-11 w-11 items-center justify-center text-muted hover:text-foreground aria-expanded:text-accent"
+              onClick={() => setShowActivityHelp(!showActivityHelp)}
+              type="button"
+            >
+              <svg aria-hidden="true" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5m0-9v.5" />
+              </svg>
+            </button>
+          </div>
+          <div className="flex items-center lg:hidden">
+            <Select
+              aria-label="Ordenar ranking por"
+              className="w-20 border-0 bg-transparent px-1 text-sm min-[370px]:w-24 [&>option]:bg-slate-900"
+              onChange={(event) => {
+                const key = event.target.value as SortKey;
+                setSortKey(key);
+                setSortDirection(getInitialSortDirection(key));
+              }}
+              value={sortKey}
+            >
+              {SORTABLE_COLUMNS.map((column) => (
+                <option key={column.key} value={column.key}>
+                  {column.key === "rank" ? "Puesto" : column.key === "rating" ? "Puntos" : column.label}
+                </option>
+              ))}
+            </Select>
+            <Button
+              aria-label={sortDirection === "desc" ? "Cambiar a orden ascendente" : "Cambiar a orden descendente"}
+              className="w-11 border-0 bg-transparent px-0 text-lg"
+              onClick={() => setSortDirection((value) => value === "desc" ? "asc" : "desc")}
+              variant="secondary"
+            >
+              {sortDirection === "desc" ? "↓" : "↑"}
+            </Button>
+          </div>
         </div>
-        <p className="max-w-3xl text-xs leading-relaxed text-muted" id={activityDescriptionId}>
+        <p className="max-w-3xl pb-3 pr-3 text-xs leading-relaxed text-muted" hidden={!showActivityHelp} id={activityDescriptionId}>
           Inactivo: {ABSENT_MATCH_THRESHOLD} partidos finalizados seguidos sin jugar o 1 mes calendario desde el último partido. Sin debut, se considera inactivo. Los lesionados siguen visibles. La actividad es actual, independientemente de la temporada elegida.
         </p>
+        {excludeAbsent ? <p aria-live="polite" className="pb-2 pr-2 text-xs text-muted">Mostrando {sortedPlayers.length} de {players.length} jugadores · Se conservan los puestos</p> : null}
       </div>
 
-      <div className="space-y-3 p-3 lg:hidden">
-        <div className="flex items-center gap-2">
-          <Select aria-label="Ordenar ranking por" onChange={(event) => { const key = event.target.value as SortKey; setSortKey(key); setSortDirection(getInitialSortDirection(key)); }} value={sortKey}>
-            {SORTABLE_COLUMNS.map((column) => <option key={column.key} value={column.key}>{column.key === "rank" ? "Puesto actual" : column.label}</option>)}
-          </Select>
-          <Button aria-label={sortDirection === "desc" ? "Cambiar a orden ascendente" : "Cambiar a orden descendente"} onClick={() => setSortDirection((value) => value === "desc" ? "asc" : "desc")} variant="secondary">{sortDirection === "desc" ? "↓" : "↑"}</Button>
+      <div className="lg:hidden">
+        <div aria-hidden="true" className={cn(MOBILE_COLUMNS, "bg-slate-800/60 py-2 text-center text-xs font-semibold text-slate-300")}>
+          <span>#</span>
+          <span className="text-left">Jugador</span>
+          <span>PJ</span>
+          <span>Figuras</span>
+          <span className="text-right">Pts</span>
         </div>
 
         <div className="divide-y divide-border">
           {sortedPlayers.map((player) => {
             const rank = player.currentRank;
             const figures = player.mvpCount ?? 0;
+            const matchesLabel = player.matchesPlayed === 1 ? "1 partido" : `${player.matchesPlayed} partidos`;
+            const figuresLabel = figures === 1 ? "1 figura" : `${figures} figuras`;
+            const activityAlert = player.isInjured || player.isAbsent || (player.matchesSinceLastPlayed ?? 0) > 0;
             return (
               <article className="min-w-0" key={player.playerId}>
                 <details className="group">
                   <summary
-                    aria-label={`Estadísticas de ${player.playerName}: puesto ${rank}, ${formatRendimiento(player.currentRating)} puntos, ${player.matchesPlayed} partidos, ${figures} figuras${player.isInjured ? ", lesionado" : player.isAbsent ? ", inactivo" : ""}`}
-                    className="flex min-h-20 cursor-pointer list-none items-center gap-2 rounded-lg px-1 py-3 hover:bg-slate-800/40 [&::-webkit-details-marker]:hidden"
+                    aria-label={`Estadísticas de ${player.playerName}: puesto ${rank}, ${formatRendimiento(player.currentRating)} puntos, ${matchesLabel}, ${figuresLabel}${player.isInjured ? ", lesionado" : player.isAbsent ? ", inactivo" : ""}`}
+                    className={cn(MOBILE_COLUMNS, "min-h-[52px] cursor-pointer list-none py-2 text-center text-sm tabular-nums hover:bg-slate-800/40 group-open:bg-slate-800/40 [&::-webkit-details-marker]:hidden")}
                   >
-                    <span className={cn("w-7 shrink-0 text-center text-sm font-bold", rank === 1 ? "text-accent" : "text-muted")}>
+                    <span className={cn("text-xs font-semibold", rank === 1 ? "text-accent" : "text-muted")}>
                       {rank}
                     </span>
-                    <PlayerAvatar hasPhoto={player.photoPath === undefined ? undefined : Boolean(player.photoPath)} name={player.playerName} photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} size="sm" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words text-sm font-semibold text-foreground">{player.playerName}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{player.matchesPlayed} PJ · <span className="group-open:hidden">Ver estadísticas</span><span className="hidden group-open:inline">Ocultar estadísticas</span></span>
-                      <PlayerActivity player={player} />
+                    <span className="flex min-w-0 items-center gap-1.5 text-left min-[370px]:gap-2">
+                      <PlayerAvatar className="max-h-7 max-w-7 min-[370px]:max-h-8 min-[370px]:max-w-8" hasPhoto={player.photoPath === undefined ? undefined : Boolean(player.photoPath)} name={player.playerName} photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} size="sm" />
+                      <span className="min-w-0 break-words font-semibold text-foreground">{player.playerName}</span>
                     </span>
-                    <span className="shrink-0 text-right">
-                      <span className="block text-lg font-bold tabular-nums text-foreground">{formatRendimiento(player.currentRating)} <span className="text-xs font-normal text-muted">pts</span></span>
-                      {figures > 0 ? <span className="block text-xs text-amber-200">{figures} {figures === 1 ? "figura" : "figuras"}</span> : null}
-                    </span>
+                    <span className="text-slate-200">{player.matchesPlayed}</span>
+                    <span className="text-slate-200">{figures}</span>
+                    <span className="text-right text-base font-bold">{formatRendimiento(player.currentRating)}</span>
+                    <svg aria-hidden="true" className="h-4 w-4 text-muted group-open:rotate-180" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                    {activityAlert ? <span className="col-span-full text-left"><PlayerActivity player={player} /></span> : null}
                   </summary>
                   <div className="space-y-3 rounded-lg bg-slate-950 p-3 pb-4">
+                    {!activityAlert ? <PlayerActivity player={player} /> : null}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-300">Últimos 5</p>
                       <p className="text-xs text-muted">Reciente a la derecha</p>
                     </div>
                     <RecentResults className="justify-start" results={player.recentResults} />
                     <dl className="grid grid-cols-4 gap-2 text-center text-sm">
-                      {STAT_CARDS.filter((item) => item.key !== "mvpCount").map((item) => (
+                      {STAT_CARDS.map((item) => (
                         <div key={item.key}>
                           <dt className="text-xs text-muted">{item.label}</dt>
-                          <dd className={cn("mt-1 font-semibold", item.className)}>{item.value(player)}</dd>
+                          <dd className="mt-1 font-semibold text-slate-100">{player[item.key]}</dd>
                         </div>
                       ))}
                     </dl>
@@ -370,7 +393,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
                 return (
                   <TH
                     aria-sort={isActive ? (sortDirection === "asc" ? "ascending" : "descending") : "none"}
-                    className="px-2.5 py-3 text-[11px] font-bold uppercase text-slate-400 lg:px-3"
+                    className="px-3 py-1.5 text-[11px] font-bold uppercase text-slate-400"
                     key={column.key}
                   >
                     <button
@@ -386,7 +409,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
                   </TH>
                 );
               })}
-              <TH className="px-2.5 py-3 text-center text-[11px] font-bold uppercase text-slate-400 lg:px-3">
+              <TH className="px-3 py-1.5 text-center text-[11px] font-bold uppercase text-slate-400">
                 Últimos 5
               </TH>
             </tr>
@@ -396,7 +419,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
               const rank = player.currentRank;
               return (
                 <tr className="transition-colors hover:bg-slate-800/75" key={player.playerId}>
-                  <TD className="px-2.5 py-4 lg:px-3">
+                  <TD className="px-3 py-2.5">
                     <span
                       className={cn(
                         "inline-flex min-w-12 justify-center rounded-full border px-2.5 py-1.5 text-sm font-black",
@@ -406,19 +429,31 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
                       #{rank}
                     </span>
                   </TD>
-                  <TD className="px-2.5 py-4 lg:px-3">
-                    <PlayerPhotoModalTrigger avatarSize="md" showPhotoLabel hasPhoto={player.photoPath === undefined ? undefined : Boolean(player.photoPath)} photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} playerName={player.playerName} />
-                    <PlayerActivity player={player} />
+                  <TD className="px-3 py-2.5">
+                    {player.photoPath === null ? (
+                      <div className="flex items-center gap-3">
+                        <PlayerAvatar hasPhoto={false} name={player.playerName} size="sm" />
+                        <div className="min-w-0 break-words font-semibold">
+                          <span>{player.playerName}</span>
+                          <PlayerActivity player={player} />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <PlayerPhotoModalTrigger avatarSize="sm" showPhotoLabel photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} playerName={player.playerName} />
+                        <PlayerActivity player={player} />
+                      </>
+                    )}
                   </TD>
-                  <TD className="px-2.5 py-4 text-base font-semibold text-emerald-300 lg:px-3">
+                  <TD className="px-3 py-2.5 text-base font-semibold text-emerald-300">
                     {formatRendimiento(player.currentRating)}
                   </TD>
-                  <TD className="px-2.5 py-4 text-base font-medium text-slate-300 lg:px-3">{player.matchesPlayed}</TD>
-                  <TD className="px-2.5 py-4 text-base font-medium text-slate-300 lg:px-3">{player.wins}</TD>
-                  <TD className="px-2.5 py-4 text-base font-medium text-slate-300 lg:px-3">{player.draws}</TD>
-                  <TD className="px-2.5 py-4 text-base font-medium text-slate-300 lg:px-3">{player.losses}</TD>
-                  <TD className="px-2.5 py-4 text-base font-semibold text-amber-200 lg:px-3">{player.mvpCount ?? 0}</TD>
-                  <TD className="px-2.5 py-4 lg:px-3">
+                  <TD className="px-3 py-2.5 text-base font-medium text-slate-300">{player.matchesPlayed}</TD>
+                  <TD className="px-3 py-2.5 text-base font-medium text-slate-300">{player.wins}</TD>
+                  <TD className="px-3 py-2.5 text-base font-medium text-slate-300">{player.draws}</TD>
+                  <TD className="px-3 py-2.5 text-base font-medium text-slate-300">{player.losses}</TD>
+                  <TD className="px-3 py-2.5 text-base font-semibold text-amber-200">{player.mvpCount ?? 0}</TD>
+                  <TD className="px-3 py-2.5">
                     <RecentResults className="justify-center" results={player.recentResults} />
                   </TD>
                 </tr>
