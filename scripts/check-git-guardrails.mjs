@@ -1,23 +1,15 @@
 import { execFileSync } from "node:child_process";
-import path from "node:path";
 
-const root = process.cwd();
+// NUL separators keep Git from quoting paths with accents or control characters.
+const trackedFiles = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
+  .split("\0").filter(Boolean);
 
-function git(args) {
-  return execFileSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
-  }).trim();
-}
-
-const trackedFiles = git(["ls-files"])
-  .split(/\r?\n/)
-  .map((file) => file.trim())
-  .filter(Boolean)
-  .map((file) => file.replace(/\\/g, "/"));
-
-const forbiddenExtensions = new Set([".md", ".sql"]);
+const envTemplates = new Set([".env.example", ".env.test.example"]);
+const privateFile = /\.(?:md|sql|dump|backup|bak|db|sqlite3?)$/;
+const dataExport = /\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx?)$/;
+const compression = /(?:\.(?:gz|bz2|xz|zst|zip|tar|tgz|lz4))+$/;
+const backupName = /(?:^|[\/._-])(?:backups?|dumps?)(?:[._-][^/]*)?$/;
+const backupDirectory = /(?:^|\/)(?:backups?|dumps?)\//;
 const forbiddenPrefixes = [
   "docs/",
   "ops/",
@@ -31,18 +23,24 @@ const forbiddenPrefixes = [
 ];
 
 const offenders = trackedFiles.filter((file) => {
-  const extension = path.posix.extname(file).toLowerCase();
-  return forbiddenExtensions.has(extension) || forbiddenPrefixes.some((prefix) => file.startsWith(prefix));
+  if (envTemplates.has(file)) return false;
+  const name = file.normalize("NFKC").replace(/\p{Cf}/gu, "").replaceAll("\\", "/").trim().toLowerCase();
+  const uncompressed = name.replace(compression, "");
+  return /(?:^|\/)\.env/.test(name)
+    || privateFile.test(uncompressed)
+    || ((uncompressed !== name || dataExport.test(name)) && backupName.test(uncompressed))
+    || backupDirectory.test(name)
+    || forbiddenPrefixes.some((prefix) => name.startsWith(prefix));
 });
 
 if (offenders.length > 0) {
-  console.error("Guardrail de Git fallo: estos archivos no deben estar versionados:");
+  console.error("Git detectó archivos privados o excluidos en el índice.");
   for (const offender of offenders) {
-    console.error(`- ${offender}`);
+    console.error(`- ${JSON.stringify(offender).slice(1, -1)}`);
   }
   console.error("");
-  console.error("Regla: no trackear .md, .sql, supabase/, output/, outputs/ ni artefactos privados.");
-  console.error("Si ya se agregaron, quitalos del indice con git rm --cached o borralos antes de pushear.");
+  console.error("Evitá versionar archivos .md, SQL, entornos privados, copias de datos y carpetas reservadas.");
+  console.error("Usá git rm --cached -- <archivo> para quitar cada archivo del índice sin borrar la copia local.");
   process.exit(1);
 }
 
