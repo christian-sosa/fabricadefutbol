@@ -155,7 +155,7 @@ for (const scenario of [
     await expect(main.getByText(/Nivel \d/).first()).toBeVisible();
     await page.getByRole("button", { name: "Ocultar niveles", exact: true }).click();
     await expect(main.getByText(/Nivel \d|Viene bien|Viene mal/)).toHaveCount(0);
-    await expect(main.getByText(/Parejo perfecto|Muy parejo|Buen balance|Balance ajustado|Para revisar|Sin ventaja clara|inclina para|ventaja para|mas fuerte/)).toHaveCount(0);
+    await expect(main.getByText(/Parejo perfecto|Muy parejo|Buen balance|Balance ajustado|Para revisar|Sin ventaja clara|inclina para|ventaja para|m[aá]s fuerte/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Mostrar niveles", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expectNoHorizontalOverflow(page);
 
@@ -164,14 +164,23 @@ for (const scenario of [
     await page.getByText("Personalizar nombres (opcional)", { exact: true }).first().click();
     await page.getByLabel("Nombre del primer equipo", { exact: true }).first().fill(teamA);
     await page.getByLabel("Nombre del segundo equipo", { exact: true }).first().fill(teamB);
-    await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
+    await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción", exact: true }).first(), "confirmar");
     await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === ORG_SLUG);
     await expect(page.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..").getByRole("listitem")).toHaveCount(scenario.size * 2);
-    await page.goto(`/admin/matches/${matchId}?org=${ORG_SLUG}`);
+    const editFormation = page.getByRole("link", { name: "Armar formación", exact: true });
+    await expect(editFormation).toHaveAttribute("href", `/admin/matches/${matchId}?org=${ORG_SLUG}#formaciones`);
+    await editFormation.click();
     await expect(page.getByRole("heading", { name: "Formaciones en cancha", exact: true })).toBeVisible();
     const automaticallyFilled = scenario.size >= 9;
     if (automaticallyFilled) await expect(page.getByRole("button", { name: "Guardar formaciones", exact: true })).toBeEnabled();
-    else await expect(page.getByRole("button", { name: "Guardar formaciones", exact: true })).toBeDisabled();
+    else {
+      const save = page.getByRole("button", { name: "Guardar formaciones", exact: true });
+      await expect(save).toBeDisabled();
+      await page.getByRole("button", { name: "Completar puestos libres", exact: true }).click();
+      await expect(save).toBeEnabled();
+      await page.getByRole("button", { name: "Deshacer último cambio", exact: true }).click();
+      await expect(save).toBeDisabled();
+    }
     await page.getByRole("combobox", { name: `Esquema de ${teamA}`, exact: true }).selectOption(scenario.schemeA);
     await page.getByRole("combobox", { name: `Esquema de ${teamB}`, exact: true }).selectOption(scenario.schemeB);
 

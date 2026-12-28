@@ -54,19 +54,25 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   for (const player of roster.data!) await page.locator(`input[name="playerIds"][value="${player.id}"]`).check();
   const generate = page.getByRole("button", { name: "Crear partido y generar equipos", exact: true });
   const manual = page.getByRole("button", { name: "Crear partido con equipos manuales", exact: true });
-  await page.getByRole("button", { name: "Armar equipos yo mismo", exact: true }).click();
+  await page.getByRole("button", { name: "Armar a mano", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Armado manual de equipos" })).toBeFocused();
   await expect(generate).toHaveCount(0);
   await expect(manual).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath("alta-manual.png"), animations: "disabled" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
-  await page.getByRole("button", { name: "Volver al armado automático" }).click();
+  await page.getByRole("button", { name: "Volver a automático" }).click();
   await expect(manual).toHaveCount(0);
   await submitMatchAction(generate, "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
-  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
+  const secondOption = await client.from("team_options").select("id")
+    .eq("match_id", matchId).eq("option_number", 2).single().throwOnError();
+  await page.getByRole("button", { name: /^Opción 2\b/ }).click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción", exact: true }), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === group.slug);
+  const confirmed = await client.from("matches").select("status, confirmed_option_id")
+    .eq("id", matchId).eq("organization_id", group.id).single().throwOnError();
+  expect(confirmed.data).toEqual({ status: "confirmed", confirmed_option_id: secondOption.data!.id });
 
   await page.evaluate(() => {
     window.open = (url) => { document.documentElement.dataset.e2eSharedUrl = String(url); return null; };
@@ -84,6 +90,7 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
     await visitor.goto(shared.toString());
     const publicPlayers = visitor.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..").getByRole("listitem");
     await expect(publicPlayers).toHaveCount(10);
+    await expect(visitor.getByRole("link", { name: "Armar formación", exact: true })).toHaveCount(0);
     // List names share a span with avatar initials. Identify each participant by
     // the avatar's exact accessible name and assert the visible row text too.
     for (const name of names) {
@@ -187,4 +194,41 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   } finally {
     await Promise.all([firstClient.dispose(), secondClient.dispose()]);
   }
+
+  await test.step("Intercambiar dos jugadores en el armado manual y publicar los equipos elegidos", async () => {
+    await disposableAdmin.assertSafe();
+    await page.goto(`/admin/matches/new?modality=5v5&org=${group.slug}`);
+    await page.locator('input[name="scheduledDate"]').fill(getCurrentMatchDateInput());
+    await page.locator('input[name="scheduledTime"]').fill("21:00");
+    await page.getByRole("button", { name: "Convocar a los 10", exact: true }).click();
+    await page.getByRole("button", { name: "Armar a mano", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Armado manual de equipos" })).toBeFocused();
+
+    const side = (team: string) => page.getByRole("group", { name: `Equipo ${team}`, exact: true });
+    const swapButton = (team: string, name: string) => side(team).getByRole("button", { name: `Intercambiar a ${name}`, exact: true });
+    const participants = async (team: string) => {
+      const buttons = side(team).getByRole("button", { name: /^Intercambiar a / });
+      await expect(buttons).toHaveCount(5);
+      return buttons.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")!.slice("Intercambiar a ".length)));
+    };
+    // La propuesta inicial puede variar. El intercambio debe respetar los otros ocho lugares.
+    const black = await participants("Negro");
+    const white = await participants("Blanco");
+    expect([...black, ...white].sort()).toEqual(names);
+    await swapButton("Negro", black[0]).click();
+    await swapButton("Blanco", white[0]).click();
+    await expect(swapButton("Negro", white[0])).toBeVisible();
+    await expect(swapButton("Blanco", black[0])).toBeVisible();
+
+    await submitMatchAction(manual, "crear");
+    await expect(page).toHaveURL((url) => /^\/matches\/[0-9a-f-]{36}$/.test(url.pathname) && url.searchParams.get("org") === group.slug);
+    const teams = page.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..");
+    const expectPublishedTeam = async (team: string, expected: string[]) => {
+      const rows = teams.getByText(team, { exact: true }).locator("..").getByRole("listitem");
+      await expect(rows).toHaveCount(5);
+      for (const name of expected) await expect(rows.filter({ hasText: name })).toBeVisible();
+    };
+    await expectPublishedTeam("Negro", [white[0], ...black.slice(1)]);
+    await expectPublishedTeam("Blanco", [black[0], ...white.slice(1)]);
+  });
 });

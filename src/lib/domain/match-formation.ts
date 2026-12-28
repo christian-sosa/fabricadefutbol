@@ -78,6 +78,34 @@ export function createTeamFormation(modality: FormationModality, players: Format
   };
 }
 
+export function fillOpenFormationSlots(formation: TeamFormation, players: FormationPlayer[]): TeamFormation {
+  const vacancies = formation.slots.filter((slot) => !slot.participantId);
+  if (!vacancies.length) return formation;
+
+  const occupied = new Set(formation.slots.map((slot) => slot.participantId));
+  const openGoal = vacancies.some((slot) => slot.slotId === "gk");
+  const available = players.filter((player) =>
+    !occupied.has(player.participantId) && (!player.isGoalkeeper || openGoal)
+  );
+  if (!available.length) return formation;
+
+  // Respetar el orden de titulares antes de evaluar el encaje de los puestos libres.
+  const candidates = [...new Map(available.map((player) => [player.participantId, player])).values()]
+    .sort((a, b) => Number(Boolean(b.isGoalkeeper)) - Number(Boolean(a.isGoalkeeper)))
+    .slice(0, vacancies.length);
+  const roles: PlayerPosition[] = [];
+  for (const slot of vacancies) {
+    const role = getFormationSlotPosition(formation.formationId, slot.slotId);
+    if (!role) return formation;
+    roles.push(role);
+  }
+  const { assignments } = assignPlayersToPositions(candidates, roles);
+  const additions = new Map(vacancies.map((slot, index) => [slot.slotId, assignments[index]?.participantId]));
+  return { ...formation, slots: formation.slots.map((slot) => ({
+    ...slot, participantId: slot.participantId ?? additions.get(slot.slotId) ?? null
+  })) };
+}
+
 export function changeFormationPreset(formation: TeamFormation, formationId: string): TeamFormation {
   const goalkeeper = formation.slots.find((slot) => slot.slotId === "gk")?.participantId ?? null;
   const fieldPlayers = getFormationPositions(formation.formationId)

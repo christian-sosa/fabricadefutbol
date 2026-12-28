@@ -68,7 +68,7 @@ test("administra una cancha y la usa al crear, editar y repetir un partido", asy
     .eq("id", matchId).eq("organization_id", group.id).single().throwOnError()).data;
   expect(await readMatchVenue()).toEqual({ venue_id: venueId, location: "Cancha del Parque" });
 
-  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}`);
   await expect(page.getByText("Cancha del Parque", { exact: true })).toBeVisible();
   await page.goto(`${newMatchUrl}&repeat=${matchId}`);

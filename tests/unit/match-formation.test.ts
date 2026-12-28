@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FORMATION_PRESETS, assignFormationPlayer, changeFormationPreset, createTeamFormation, describeFormation, getFormationPositions, getFormationSlotPosition, readMatchFormation, reassignFormationByPreferences, supportsMatchFormation, swapFormationPlayer, toFormationPlayers, validateMatchFormation, type FormationModality, type FormationPlayer, type MatchFormation } from "@/lib/domain/match-formation";
+import { FORMATION_PRESETS, assignFormationPlayer, changeFormationPreset, createTeamFormation, describeFormation, fillOpenFormationSlots, getFormationPositions, getFormationSlotPosition, readMatchFormation, reassignFormationByPreferences, supportsMatchFormation, swapFormationPlayer, toFormationPlayers, validateMatchFormation, type FormationModality, type FormationPlayer, type MatchFormation } from "@/lib/domain/match-formation";
 import { getPlayerPositionFit } from "@/lib/domain/player-positions";
 import { MATCH_MODALITIES, TEAM_SIZE_BY_MODALITY } from "@/lib/constants";
 
@@ -66,6 +66,29 @@ describe("match formation", () => {
     expect(created.slots[0].participantId).toBe(roster[0].participantId);
     expect(new Set(created.slots.map((slot) => slot.participantId))).toEqual(new Set(roster.map((player) => player.participantId)));
     expect(createTeamFormation(modality, roster)).toEqual(created);
+  });
+  it.each(["5v5", "6v6", "7v7"] as const)("completa %s con invitados sin repetir jugadores ni mover al arquero", (modality) => {
+    const roster = players("A", TEAM_SIZE_BY_MODALITY[modality]);
+    const initial = createTeamFormation(modality, roster);
+    expect(fillOpenFormationSlots(initial, [roster[0]])).toBe(initial);
+    const filled = fillOpenFormationSlots(initial, roster);
+    expect(filled.slots[0]).toEqual({ slotId: "gk", participantId: "player:A-0" });
+    expect(new Set(filled.slots.map((slot) => slot.participantId))).toEqual(new Set(roster.map((player) => player.participantId)));
+    expect(fillOpenFormationSlots(filled, roster)).toBe(filled);
+  });
+  it("cubre solo las vacantes según las preferencias de los titulares sin sacar al suplente elegido", () => {
+    const roster = players("A", 11);
+    roster[1].preferredPosition = "FWD";
+    roster[7].preferredPosition = "DEF";
+    roster[10].preferredPosition = "DEF";
+    const initial = complete("3-3-2", roster);
+    initial.slots[8].participantId = roster[9].participantId;
+    const open = assignFormationPlayer(assignFormationPlayer(initial, "line-0-0", null), "line-2-0", null);
+    const filled = fillOpenFormationSlots(open, roster);
+    expect(filled.slots[1].participantId).toBe(roster[7].participantId);
+    expect(filled.slots[7].participantId).toBe(roster[1].participantId);
+    expect(filled.slots[8].participantId).toBe(roster[9].participantId);
+    expect(filled.slots.slice(2, 7)).toEqual(initial.slots.slice(2, 7));
   });
   it("reserves the sole defender while using a secondary midfielder globally", () => {
     const roster: FormationPlayer[] = players("A", 9).map((player, index) => ({ ...player,

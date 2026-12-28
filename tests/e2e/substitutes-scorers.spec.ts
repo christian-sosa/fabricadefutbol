@@ -46,7 +46,7 @@ test("F9: suplentes, puntos y goleadores privados persisten y se pueden corregir
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
   await expect(page.getByRole("heading", { name: "Banco de suplentes", exact: true })).toBeVisible();
-  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}`);
   await page.goto(`/admin/matches/${matchId}/result?org=${org}`);
   await page.getByRole("combobox", { name: "Equipo de E2E Suplentes Invitado 10", exact: true }).selectOption("B");
@@ -94,7 +94,7 @@ test("F9: suplentes, puntos y goleadores privados persisten y se pueden corregir
   await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }), "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const unrecordedMatchId = new URL(page.url()).pathname.split("/").at(-1)!;
-  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${unrecordedMatchId}`);
   await page.goto(`/admin/matches/${unrecordedMatchId}/result?org=${org}`);
   await page.locator('input[name="scoreA"]').fill("1");

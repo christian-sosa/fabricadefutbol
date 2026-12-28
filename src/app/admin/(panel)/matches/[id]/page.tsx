@@ -16,6 +16,7 @@ import { TeamOptionsList } from "@/components/matches/team-options-list";
 import { MatchFormationEditor } from "@/components/admin/match-formation-editor";
 import { saveMatchFormationAction } from "@/app/admin/(panel)/matches/[id]/formation-actions";
 import { readMatchFormation, supportsMatchFormation, toFormationPlayers } from "@/lib/domain/match-formation";
+import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { ConfirmSubmitButton } from "@/components/ui/confirm-submit-button";
@@ -81,7 +82,7 @@ export default async function AdminMatchDetailPage({
 
   return (
     <div className="space-y-4">
-      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} />
+      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} compact={!confirmedOption} />
 
       {resolvedSearchParams.error ? (
         <p className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm font-semibold text-danger">
@@ -89,13 +90,13 @@ export default async function AdminMatchDetailPage({
         </p>
       ) : null}
 
-      <Card>
+      {confirmedOption ? <Card>
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{selectedOrganization.name}</p>
-        <h1 className="mt-2 text-2xl font-black text-white">{details.result ? "Partido finalizado" : confirmedOption ? "Equipos confirmados" : "Elegí los equipos"}</h1>
-        <p className="mt-2 text-lg font-semibold text-slate-200">{details.result ? `${teamLabels.teamA} ${details.result.score_a} – ${details.result.score_b} ${teamLabels.teamB}` : confirmedOption ? "Compartí los equipos. Después del partido, cargá el resultado." : "Revisá las opciones de abajo para dejar el partido listo."}</p>
+        <h1 className="mt-2 text-2xl font-black text-white">{details.result ? "Partido finalizado" : "Equipos confirmados"}</h1>
+        <p className="mt-2 text-lg font-semibold text-slate-200">{details.result ? `${teamLabels.teamA} ${details.result.score_a} – ${details.result.score_b} ${teamLabels.teamB}` : "Compartí los equipos. Después del partido, cargá el resultado."}</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground" href={details.result ? withOrgQuery(`/admin/matches/new?repeat=${id}`, selectedOrganization.slug) : confirmedOption ? "#compartir-equipos" : "#opciones-equipos"}>
-            {details.result ? "Repetir este partido" : confirmedOption ? "Compartir equipos" : "Ver opciones de equipos"}
+          <Link className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground" href={details.result ? withOrgQuery(`/admin/matches/new?repeat=${id}`, selectedOrganization.slug) : "#compartir-equipos"}>
+            {details.result ? "Repetir este partido" : "Compartir equipos"}
           </Link>
           {canManageResult ? <Link className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold" href={resultHref}>{details.result ? "Modificar resultado" : "Cargar resultado"}</Link> : null}
           {isFinished ? (
@@ -104,7 +105,7 @@ export default async function AdminMatchDetailPage({
             </Link>
           ) : null}
         </div>
-      </Card>
+      </Card> : null}
 
       {confirmedOption ? (
         <Card id="compartir-equipos">
@@ -136,21 +137,21 @@ export default async function AdminMatchDetailPage({
         />
       ) : null}
 
-      <Card id="opciones-equipos">
+      <Card className="scroll-mt-24" id="opciones-equipos">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <CardTitle>{confirmedOption ? "Equipo confirmado" : "Opciones de equipos"}</CardTitle>
+            {confirmedOption ? <CardTitle>Equipo confirmado</CardTitle> : <h1 className="text-lg font-bold text-white">Opciones de equipos</h1>}
             <CardDescription>
               {confirmedOption
                 ? "Esta es la opción confirmada para el partido."
-                : "Compará las opciones y confirmá la que prefieras. Podés generar otras mientras el partido sea un borrador."}
+                : `${matchLabel} · Elegí una propuesta para compartir. El equilibrio refleja los niveles al generarla.`}
             </CardDescription>
           </div>
           {details.match.status === "draft" ? (
             <form action={regenerateAction}>
-              <Button type="submit" variant="ghost">
+              <FormSubmitButton pendingLabel="Generando…" variant="ghost">
                 Regenerar opciones
-              </Button>
+              </FormSubmitButton>
             </form>
           ) : null}
         </div>

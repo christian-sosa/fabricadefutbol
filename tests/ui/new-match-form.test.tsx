@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -38,6 +38,122 @@ function getCheckbox(container: HTMLElement, name: string, value: string) {
 }
 
 describe("NewMatchForm", () => {
+  it("reemplazar un titular en manual conserva los otros nueve equipos asignados y los nombres", async () => {
+    const user = userEvent.setup();
+    const players = buildPlayers(11).map(player => ({...player, current_rating: 1000, skill_level: 5}));
+    const { container } = render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={players}
+      initialValues={{ modality: "5v5", playerIds: players.slice(0, 10).map(player => player.id), goalkeeperPlayerIds: [], guests: [] }} />);
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
+    await user.type(screen.getByLabelText("Nombre del primer equipo"), "Rayados");
+    const assignments = () => JSON.parse(String(new FormData(container.querySelector("form")!).get("manualAssignmentsPayload"))) as
+      Array<{participantId: string; team: string}>;
+    const before = assignments();
+    await user.click(screen.getByRole("button", { name: "Editar convocatoria" }));
+    await user.click(screen.getByRole("checkbox", { name: "Juega Jugador 1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Juega Jugador 11" }));
+    expect(assignments()).toHaveLength(10);
+    expect(assignments()).toEqual(expect.arrayContaining(before.map(player =>
+      player.participantId === "player:player-1" ? { ...player, participantId: "player:player-11" } : player)));
+    expect(screen.getByRole("group", {name: "Equipo Rayados"})).toBeVisible();
+  });
+
+  it("bloquea la convocatoria y los intercambios durante el envío y reintenta la misma distribución si falla", async () => {
+    const user = userEvent.setup();
+    let fail!: () => void;
+    const create = vi.mocked(createMatchFormAction).mockClear();
+    create.mockImplementationOnce(() => new Promise(resolve => { fail = () => resolve({ error: "Intentá otra vez." }); }));
+    const players = buildPlayers(10);
+    render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={players}
+      initialValues={{ modality: "5v5", playerIds: players.map(player => player.id), goalkeeperPlayerIds: [], scheduledTime: "21:00", guests: [] }} />);
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
+    const swap = screen.getByRole("button", { name: "Intercambiar a Jugador 1" });
+    const submit = screen.getByRole("button", { name: "Crear partido con equipos manuales" });
+    await user.click(submit);
+    expect(create).toHaveBeenCalledOnce();
+    expect(swap).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Juega Jugador 3" })).toBeDisabled();
+    await act(async () => { fail(); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Intentá otra vez.");
+    expect(swap).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    const [first, retry] = create.mock.calls;
+    expect(JSON.parse(String(first[0].get("manualAssignmentsPayload")))).toHaveLength(10);
+    expect([...retry[0].entries()]).toEqual([...first[0].entries()]);
+    create.mockClear();
+  });
+
+  it("al buscar con Enter sólo convoca una coincidencia única y nunca desmarca al repetir", async () => {
+    const user = userEvent.setup();
+    const create = vi.mocked(createMatchFormAction).mockClear();
+    render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={buildPlayers(10)} />);
+    const search = screen.getByLabelText("Buscar jugador");
+    await user.type(search, "Jugador 1{Enter}");
+    expect(screen.getByRole("checkbox", { name: "Juega Jugador 1" })).not.toBeChecked();
+    await user.type(search, "0{Enter}");
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    await user.type(search, "Jugador 10{Enter}");
+    expect(screen.getByRole("checkbox", { name: "Juega Jugador 10" })).toBeChecked();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("al actualizar el plantel, sólo cuenta arqueros que siguen disponibles y permite reemplazarlos", async () => {
+    const user = userEvent.setup();
+    const players = buildPlayers(11);
+    const props = { organizationId: "org-1", defaultScheduledDate: DEFAULT_SCHEDULED_DATE, requestId: "mismo-borrador",
+      initialValues: { modality: "5v5" as const, playerIds: players.slice(0, 10).map(player => player.id),
+        goalkeeperPlayerIds: ["player-1", "player-2"], guests: [] } };
+    const { container, rerender } = render(<NewMatchForm {...props} players={players} />);
+    rerender(<NewMatchForm {...props} players={players.slice(1)} />);
+    await user.click(screen.getByRole("checkbox", { name: "Juega Jugador 11" }));
+    const submit = screen.getByRole("button", { name: "Crear partido y generar equipos" });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Elegiste un arquero");
+    await user.click(screen.getByRole("checkbox", { name: "Arquero Jugador 11" }));
+    expect(submit).toBeEnabled();
+    const payload = new FormData(container.querySelector("form")!);
+    expect(payload.getAll("goalkeeperPlayerIds")).toEqual(["player-2", "player-11"]);
+    expect(payload.get("requestId")).toBe("mismo-borrador");
+  });
+
+  it("el reparto manual inicial separa arqueros y reparte los niveles en lugar de dividir el ranking al medio", async () => {
+    const user = userEvent.setup();
+    const players = buildPlayers(10).map((player, index) => ({ ...player, current_rating: 1000, skill_level: index < 4 ? 1 : 7 }));
+    const { container } = render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={players}
+      initialValues={{ modality: "5v5", playerIds: players.map(player => player.id), goalkeeperPlayerIds: ["player-1", "player-2"], guests: [] }} />);
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
+    expect(screen.getByRole("button", { name: "Crear partido con equipos manuales" })).toBeEnabled();
+    const assignments = JSON.parse(String(new FormData(container.querySelector("form")!).get("manualAssignmentsPayload"))) as
+      Array<{participantId: string; team: string}>;
+    for (const team of ["A", "B"]) {
+      const side = assignments.filter(row => row.team === team).map(row => row.participantId);
+      expect(side).toHaveLength(5);
+      expect(side.filter(id => ["player:player-1", "player:player-2"].includes(id))).toHaveLength(1);
+      expect(side.filter(id => ["player:player-3", "player:player-4"].includes(id))).toHaveLength(1);
+    }
+    expect(screen.getByText("Parejo perfecto")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Intercambiar a Jugador 3" }));
+    await user.click(screen.getByRole("button", { name: "Intercambiar a Jugador 6" }));
+    expect(screen.queryByText("Parejo perfecto")).not.toBeInTheDocument();
+    expect(screen.getByText("Para revisar")).toBeVisible();
+    expect(screen.getByText(/Blanco queda bastante más fuerte/)).toBeVisible();
+  });
+
+  it("convoca de una vez sólo los resultados que caben y conserva los ya elegidos fuera del filtro", async () => {
+    const user = userEvent.setup();
+    const players = buildPlayers(11);
+    players[9].full_name = "Juan";
+    players[10].full_name = "Raúl";
+    const { container } = render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={players}
+      initialValues={{ modality: "5v5", playerIds: ["player-10"], goalkeeperPlayerIds: [], guests: [] }} />);
+    expect(screen.queryByRole("button", { name: /Convocar a los/ })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Buscar jugador"), "Jugador");
+    await user.click(screen.getByRole("button", { name: "Convocar a los 9" }));
+    expect(screen.getByRole("button", { name: "Crear partido y generar equipos" })).toBeEnabled();
+    expect(new FormData(container.querySelector("form")!).getAll("playerIds")).toEqual(players.slice(0, 10).map(player => player.id));
+  });
+
   it("actualiza canchas y posiciones al volver de su administración y conserva el borrador", async () => {
     router.refresh.mockClear();
     const user = userEvent.setup();
@@ -72,6 +188,7 @@ describe("NewMatchForm", () => {
     fireEvent.focus(window);
     expect(router.refresh).toHaveBeenCalledTimes(1);
 
+    await user.click(screen.getByText("Armá equipos con nivel y posiciones"));
     rerender(<NewMatchForm {...props} requestId="refreshed-request" defaultScheduledDate="2026-11-01"
       venues={[...props.venues, { id: "venue-2", name: "Cancha del parque" }]}
       players={players.map((player) => player.id === "player-3" ? { ...player, preferred_position: "MID", secondary_position: "FWD" } : player)} />);
@@ -96,6 +213,7 @@ describe("NewMatchForm", () => {
     expect(screen.getByText("Preferida: Defensor")).toBeInTheDocument();
     expect(screen.getByText("Secundaria: Mediocampista")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Armá equipos con nivel y posiciones" })).toHaveTextContent("Si faltan perfiles, completa con los disponibles");
+    fireEvent.click(screen.getByText("Armá equipos con nivel y posiciones"));
     expect(screen.getByRole("link", { name: "Editar posiciones en Jugadores (otra pestaña)" })).toHaveAttribute("href", "/admin/players?org=org-1");
     expect(screen.queryByText("Preferencias de los titulares")).not.toBeInTheDocument();
   });
@@ -190,7 +308,7 @@ describe("NewMatchForm", () => {
     expect(submit).toBeEnabled();
     expect(screen.getByRole("status")).toHaveTextContent("20 de 20 titulares. Más 2 suplentes");
     expect(screen.getByRole("checkbox", { name: "Arquero Jugador 21" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
     expect(screen.getByRole("button", { name: "Crear partido con equipos manuales" })).toBeEnabled();
     const data = new FormData(container.querySelector("form")!);
     expect(data.getAll("playerIds")).toHaveLength(21);
@@ -199,7 +317,8 @@ describe("NewMatchForm", () => {
       { participantId: "player:player-21", team: null },
       { participantId: "guest:1", team: "B" }
     ]);
-    expect(screen.queryByRole("combobox", { name: "Equipo de Jugador 21" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Intercambiar a Jugador 21" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Intercambiar a Refuerzo" })).not.toBeInTheDocument();
   });
 
   it("precarga suplentes al repetir, limpia sus roles al desconvocar y no los ofrece en F7", async () => {
@@ -331,7 +450,8 @@ describe("NewMatchForm", () => {
     const user = userEvent.setup();
     render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={buildPlayers(10)} />);
     const plays = screen.getByRole("checkbox", { name: "Juega Jugador 1" });
-    await user.click(plays);
+    await user.click(screen.getByText("Jugador 1"));
+    expect(plays).toBeChecked();
     const goalkeeper = screen.getByRole("checkbox", { name: "Arquero Jugador 1" });
     await user.click(goalkeeper);
     expect(plays).toBeChecked();
@@ -339,6 +459,10 @@ describe("NewMatchForm", () => {
     await user.click(goalkeeper);
     expect(plays).toBeChecked();
     expect(goalkeeper).not.toBeChecked();
+    await user.click(plays);
+    await user.click(goalkeeper);
+    expect(plays).toBeChecked();
+    expect(goalkeeper).toBeChecked();
   });
   it("precarga el partido anterior y permite revisar la nueva fecha", () => {
     const players = buildPlayers(10);
@@ -366,7 +490,7 @@ describe("NewMatchForm", () => {
     expect(screen.queryByLabelText("Nombre del primer equipo")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Nombre del segundo equipo")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
 
     expect(screen.getByLabelText("Nombre del primer equipo")).toHaveAttribute("name", "teamALabel");
     expect(screen.getByLabelText("Nombre del segundo equipo")).toHaveAttribute("name", "teamBLabel");
@@ -435,7 +559,7 @@ describe("NewMatchForm", () => {
 
     await user.click(getCheckbox(container, "goalkeeperPlayerIds", "player-1"));
     await user.click(getCheckbox(container, "goalkeeperPlayerIds", "player-6"));
-    screen.getByRole("button", { name: "Armar equipos yo mismo" }).focus();
+    screen.getByRole("button", { name: "Armar a mano" }).focus();
     await user.keyboard("{Enter}");
 
     const manualButton = screen.getByRole("button", {
@@ -445,16 +569,19 @@ describe("NewMatchForm", () => {
     expect(screen.getByRole("heading", { name: "Armado manual de equipos" })).toHaveFocus();
     expect(manualButton).toBeEnabled();
     await user.tab();
-    expect(screen.getByLabelText("Equipo de Jugador 1")).toHaveFocus();
-    await user.selectOptions(screen.getByLabelText("Equipo de Jugador 1"), "B");
+    expect(screen.getByRole("button", { name: "Editar convocatoria" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Intercambiar a Jugador 1" })).toHaveFocus();
+    await user.keyboard("{Enter}");
     expect(manualButton).toBeDisabled();
-    await user.selectOptions(screen.getByLabelText("Equipo de Jugador 6"), "A");
+    await user.click(screen.getByRole("button", { name: "Intercambiar a Jugador 6" }));
+    expect(manualButton).toBeEnabled();
     await user.type(screen.getByLabelText("Nombre del primer equipo"), "Rojos");
     await user.type(screen.getByLabelText("Nombre del segundo equipo"), "Azules");
-    await user.click(screen.getByRole("button", { name: "Volver al armado automático" }));
+    await user.click(screen.getByRole("button", { name: "Volver a automático" }));
     expect(screen.getByRole("button", { name: "Crear partido y generar equipos" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Crear partido con equipos manuales" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
     await user.click(screen.getByLabelText("Nombre del segundo equipo"));
     await user.keyboard("{Enter}");
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
@@ -480,10 +607,10 @@ describe("NewMatchForm", () => {
       await user.click(getCheckbox(container, "playerIds", `player-${index}`));
     }
 
-    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
 
     expect(
-      screen.getByText("Para crear el partido manual debes completar exactamente 10 convocados.")
+      screen.getByText("Necesitás 10 titulares para confirmar los equipos.")
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Crear partido con equipos manuales" })
@@ -510,7 +637,7 @@ describe("NewMatchForm", () => {
     expect(ratingSelect.value).toBe("0.5");
   });
 
-  it("bloquea el submit manual si los arqueros quedan en el mismo equipo", async () => {
+  it("impide intercambiar un arquero por un jugador de campo y permite cancelar sin mover a nadie", async () => {
     const user = userEvent.setup();
     const { container } = render(
       <NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={buildPlayers(10)} />
@@ -524,13 +651,22 @@ describe("NewMatchForm", () => {
 
     await user.click(getCheckbox(container, "goalkeeperPlayerIds", "player-1"));
     await user.click(getCheckbox(container, "goalkeeperPlayerIds", "player-2"));
-    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    await user.click(screen.getByRole("button", { name: "Armar a mano" }));
 
-    await user.selectOptions(screen.getByLabelText("Equipo de Jugador 2"), "A");
-
-    expect(screen.getByText("Los dos arqueros deben quedar en equipos separados.")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Crear partido con equipos manuales" })
-    ).toBeDisabled();
+    const payload = () => new FormData(container.querySelector("form")!).get("manualAssignmentsPayload");
+    const before = payload();
+    const goalkeeper = screen.getByRole("button", { name: "Intercambiar a Jugador 1" });
+    await user.click(goalkeeper);
+    expect(goalkeeper).toHaveAttribute("aria-pressed", "true");
+    const opposite = within(screen.getByRole("group", { name: "Equipo Blanco" }));
+    expect(opposite.getByRole("button", { name: "Intercambiar a Jugador 2" })).toBeEnabled();
+    const fieldPlayers = opposite.getAllByRole("button").filter(button => button.textContent?.includes("Arquero") === false);
+    expect(fieldPlayers).toHaveLength(4);
+    fieldPlayers.forEach(button => expect(button).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Crear partido con equipos manuales" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Cancelar cambio" }));
+    expect(goalkeeper).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Crear partido con equipos manuales" })).toBeEnabled();
+    expect(payload()).toEqual(before);
   });
 });

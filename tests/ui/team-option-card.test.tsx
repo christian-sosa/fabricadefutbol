@@ -18,7 +18,7 @@ describe("TeamOptionCard", () => {
       optionId: "positions-option", optionNumber: 1, ratingDiff: 0, ratingSumA: 2000, ratingSumB: 2000, isConfirmed: false,
       teamA: [
         { id: "defender", full_name: "Defensor", current_rating: 1000, skill_level: 2, preferred_position: "DEF" as const, secondary_position: "MID" as const },
-        { id: "keeper", full_name: "Arquero", current_rating: 1000, skill_level: 2, preferred_position: "FWD" as const }
+        { id: "keeper", full_name: "Tomás", current_rating: 1000, skill_level: 2, preferred_position: "FWD" as const }
       ],
       teamB: [{ id: "guest", full_name: "Refuerzo", current_rating: 1000, is_guest: true }]
     };
@@ -26,10 +26,13 @@ describe("TeamOptionCard", () => {
     expect(screen.getByText("Preferida: Defensor")).toBeInTheDocument();
     expect(screen.getByText("Secundaria: Mediocampista")).toBeInTheDocument();
     expect(screen.getByText("Arquero elegido para este partido")).toBeInTheDocument();
+    expect(screen.getByText("Arquero").closest("li")).toHaveTextContent("Tomás");
     expect(screen.queryByText("Preferida: Delantero")).not.toBeInTheDocument();
     expect(screen.getByText("Sin posición guardada")).toBeInTheDocument();
     expect(screen.queryByText("Nivel 2 - Figura")).not.toBeInTheDocument();
-    rerender(<TeamOptionCard {...props} />);
+    rerender(<TeamOptionCard {...props} goalkeeperPlayerIds={["keeper"]} />);
+    expect(screen.getByText("Arquero elegido para este partido")).toBeInTheDocument();
+    expect(screen.getByText("Arquero")).toBeVisible();
     expect(screen.queryByText("Preferida: Defensor")).not.toBeInTheDocument();
     expect(screen.queryByText("Secundaria: Mediocampista")).not.toBeInTheDocument();
     expect(screen.queryByText("Sin posición guardada")).not.toBeInTheDocument();
@@ -56,7 +59,7 @@ describe("TeamOptionCard", () => {
     expect(screen.getByLabelText("Nombre del segundo equipo")).toHaveAttribute("name", "teamBLabel");
     expect(screen.getByPlaceholderText("Negro")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Blanco")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirmar esta opcion" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirmar esta opción" })).toBeInTheDocument();
   });
 
   it("muestra el balance de equipos con texto humano en lugar de totales internos", () => {
@@ -177,7 +180,7 @@ describe("TeamOptionCard", () => {
     expect(screen.queryByText(/Nivel \d/)).not.toBeInTheDocument();
     expect(screen.queryByText(/mejor que Estrella/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Viene bien|Viene mal/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Para revisar|bastante mas fuerte/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Para revisar|bastante m[aá]s fuerte/)).not.toBeInTheDocument();
     expect(screen.getByText("Invitado", { exact: true })).toBeInTheDocument();
     expect(screen.getByText("Confirmada")).toBeInTheDocument();
     expect(teamA.map((player) => player.id)).toEqual(["player-z", "player-a", "guest"]);
