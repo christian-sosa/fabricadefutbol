@@ -4,7 +4,8 @@ const org = process.env.E2E_ORG_SLUG ?? "e2e-fabrica";
 
 test("menú accesible en horizontal y navegación táctil a 320 px", async ({page}, testInfo) => {
   await page.setViewportSize({width: 640, height: 360});
-  await page.goto(`/matches?org=${org}`);
+  await page.goto(`/matches?org=${org}&season=all`);
+  await expect(page.getByRole("link", { name: "Histórico", exact: true })).toHaveAttribute("aria-current", "page");
   const toggle = page.getByRole("button", {name: "Abrir menu", exact: true});
   await expect(toggle).toBeVisible();
   await toggle.click();
@@ -28,7 +29,7 @@ test("menú accesible en horizontal y navegación táctil a 320 px", async ({pag
   const target = await ranking.boundingBox();
   expect(target!.height).toBeGreaterThanOrEqual(44);
   await ranking.click();
-  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === org);
+  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === org && !url.searchParams.has("season"));
   await expect(menu).not.toBeVisible();
   await expect(page.getByRole("heading", {level: 1})).toContainText("Ranking");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);

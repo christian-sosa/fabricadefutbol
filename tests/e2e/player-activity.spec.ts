@@ -14,6 +14,22 @@ async function standingsFor(request: APIRequestContext) {
 
 const points = (standings: Standing[]) => Object.fromEntries(standings.map((player) => [player.playerId, player.currentRating]));
 
+function includeAbsent(page: Page) {
+  return page.getByRole("checkbox", { name: "Incluir inactivos", exact: true });
+}
+
+async function expectUninjuredPlayer(page: Page, row: Locator, isAbsent: boolean) {
+  const checkbox = includeAbsent(page);
+  await expect(checkbox).not.toBeChecked();
+  if (isAbsent) {
+    await expect(row).toHaveCount(0);
+    await checkbox.check();
+  }
+  await expect(row).toBeVisible();
+  await expect(row.getByText("Lesionado", { exact: true })).toHaveCount(0);
+  await expect(row.getByText("Inactivo", { exact: true })).toHaveCount(isAbsent ? 1 : 0);
+}
+
 async function followNavigationLink(page: Page, label: string) {
   const link = page.getByRole("link", { name: label, exact: true }).filter({ visible: true }).first();
   const menu = page.getByRole("button", { name: "Abrir menu", exact: true }).filter({ visible: true });
@@ -76,8 +92,7 @@ test("la lesión se muestra en el ranking público y exime de inactividad sin al
   await followNavigationLink(page, "Ranking");
   const rankingRow = (isMobile ? page.locator("article") : page.locator("tbody tr"))
     .filter({ has: page.getByText(playerName, { exact: true }) });
-  await expect(rankingRow).toBeVisible();
-  await expect(rankingRow.getByText("Lesionado", { exact: true })).toHaveCount(0);
+  await expectUninjuredPlayer(page, rankingRow, initialPlayer.isAbsent);
   // Return through the client navigation history without depending on the
   // public header's asynchronously resolved authentication controls.
   await page.goBack();
@@ -118,8 +133,7 @@ test("la lesión se muestra en el ranking público y exime de inactividad sin al
     await anonymousPage.goto(rankingUrl);
     const anonymousRankingRow = (isMobile ? anonymousPage.locator("article") : anonymousPage.locator("tbody tr"))
       .filter({ has: anonymousPage.getByText(playerName, { exact: true }) });
-    await expect(anonymousRankingRow).toBeVisible();
-    await expect(anonymousRankingRow.getByText("Lesionado", { exact: true })).toHaveCount(0);
+    await expectUninjuredPlayer(anonymousPage, anonymousRankingRow, initialPlayer.isAbsent);
 
     try {
       await openPlayerActions(playerRow, playerName);
@@ -149,16 +163,17 @@ test("la lesión se muestra en el ranking público y exime de inactividad sin al
       await expect(rankingRow).toBeVisible();
       await expect(rankingRow.getByText("Lesionado", { exact: true })).toBeVisible();
       await expect(rankingRow.getByText("Inactivo", { exact: true })).toHaveCount(0);
-      const excludeAbsent = page.getByRole("checkbox", { name: "Excluir inactivos", exact: true });
-      await excludeAbsent.check();
-      await expect(excludeAbsent).toBeChecked();
+      await expect(includeAbsent(page)).not.toBeChecked();
+      await includeAbsent(page).check();
+      await expect(includeAbsent(page)).toBeChecked();
       await expect(rankingRow).toBeVisible();
       await expect(rankingRow.getByText("Lesionado", { exact: true })).toBeVisible();
       await anonymousPage.reload();
       await expect(anonymousRankingRow).toBeVisible();
       await expect(anonymousRankingRow.getByText("Lesionado", { exact: true })).toBeVisible();
       await expect(anonymousRankingRow.getByText("Inactivo", { exact: true })).toHaveCount(0);
-      await anonymousPage.getByRole("checkbox", { name: "Excluir inactivos", exact: true }).check();
+      await expect(includeAbsent(anonymousPage)).not.toBeChecked();
+      await includeAbsent(anonymousPage).check();
       await expect(anonymousRankingRow).toBeVisible();
       await expect(anonymousRankingRow.getByText("Lesionado", { exact: true })).toBeVisible();
       const size = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));
@@ -189,13 +204,9 @@ test("la lesión se muestra en el ranking público y exime de inactividad sin al
 
     await followNavigationLink(page, "Grupos");
     await followNavigationLink(page, "Ranking");
-    await expect(rankingRow).toBeVisible();
-    await expect(rankingRow.getByText("Lesionado", { exact: true })).toHaveCount(0);
-    await expect(rankingRow.getByText("Inactivo", { exact: true })).toHaveCount(initialPlayer.isAbsent ? 1 : 0);
+    await expectUninjuredPlayer(page, rankingRow, initialPlayer.isAbsent);
     await anonymousPage.reload();
-    await expect(anonymousRankingRow).toBeVisible();
-    await expect(anonymousRankingRow.getByText("Lesionado", { exact: true })).toHaveCount(0);
-    await expect(anonymousRankingRow.getByText("Inactivo", { exact: true })).toHaveCount(initialPlayer.isAbsent ? 1 : 0);
+    await expectUninjuredPlayer(anonymousPage, anonymousRankingRow, initialPlayer.isAbsent);
   } finally {
     await anonymousContext.close();
   }

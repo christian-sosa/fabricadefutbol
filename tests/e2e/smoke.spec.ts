@@ -338,6 +338,11 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
 
 test("ranking visible sin desborde y controles accesibles por teclado", async ({page, isMobile}, testInfo) => {
   await page.goto(`/ranking?org=${ORG_SLUG}`);
+  const includeAbsent = page.getByRole("checkbox", { name: "Incluir inactivos", exact: true });
+  await expect(includeAbsent).not.toBeChecked();
+  await includeAbsent.focus();
+  await page.keyboard.press("Space");
+  await expect(includeAbsent).toBeChecked();
   const firstRow = isMobile ? page.locator("article").first() : page.locator("tbody tr").first();
   await expect(firstRow).toBeVisible();
   const box = await firstRow.boundingBox();

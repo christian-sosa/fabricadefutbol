@@ -137,7 +137,8 @@ test("ranking filtra inactivos y conserva puestos sin mostrar lesiones a 320 px 
 
   await page.goto(`/ranking?org=${ORG_SLUG}&season=all`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Ranking");
-  const checkbox = page.getByRole("checkbox", { name: "Excluir inactivos" });
+  await expect(page.getByRole("link", { name: "Histórico", exact: true })).toHaveAttribute("aria-current", "page");
+  const checkbox = page.getByRole("checkbox", { name: "Incluir inactivos", exact: true });
   await expect(checkbox).not.toBeChecked();
   // Confirm hydration before requesting fresh client data through the reconnect handler.
   await checkbox.check();
@@ -147,11 +148,17 @@ test("ranking filtra inactivos y conserva puestos sin mostrar lesiones a 320 px 
   await page.clock.setFixedTime(initialTime + 120_000);
   await context.setOffline(false);
   await expect.poll(() => standingsRequests).toBeGreaterThan(0);
-  await expect(page.getByText("Inactivo de prueba", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Segundo activo de prueba", { exact: true }).filter({ visible: true })).toBeVisible();
 
   for (const viewport of [{ width: 320, height: 850 }, { width: 1440, height: 1000 }]) {
     await page.setViewportSize(viewport);
     await expect(checkbox).not.toBeChecked();
+    await expect(page.getByText("Inactivo de prueba", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Inactivo por mes", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Jugador sin debut", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Mostrando 2 de 5 jugadores · Se conservan los puestos", { exact: true })).toBeVisible();
+    await checkbox.check();
+    await expect(page.getByText("Inactivo de prueba", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByText("Inactivo", { exact: true }).filter({ visible: true })).toHaveCount(3);
     await expect(page.getByText("Lesionado", { exact: true })).toHaveCount(0);
     await expect(page.getByText("8 partidos sin jugar", { exact: true }).filter({ visible: true })).toHaveCount(1);
@@ -161,10 +168,8 @@ test("ranking filtra inactivos y conserva puestos sin mostrar lesiones a 320 px 
     await expect(checkbox).toHaveAccessibleDescription(/8 partidos finalizados seguidos sin jugar o 1 mes calendario desde el último partido\. Sin debut, se considera inactivo\./);
     await expect(page.getByText("16/09/2026", { exact: true }).filter({ visible: true })).toBeVisible();
 
-    await checkbox.check();
-    await expect(page.getByText("Inactivo de prueba", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Inactivo por mes", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Jugador sin debut", { exact: true })).toHaveCount(0);
+    await checkbox.uncheck();
+    await expect(page.getByText("Inactivo", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Segundo activo de prueba", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByText("Lesionado", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Mostrando 2 de 5 jugadores · Se conservan los puestos", { exact: true })).toBeVisible();
@@ -183,7 +188,5 @@ test("ranking filtra inactivos y conserva puestos sin mostrar lesiones a 320 px 
     const screenshot = testInfo.outputPath(`ranking-absence-${viewport.width}px.png`);
     await page.screenshot({ path: screenshot, animations: "disabled", fullPage: true });
     await testInfo.attach(`ranking-absence-${viewport.width}px`, { path: screenshot, contentType: "image/png" });
-    await checkbox.uncheck();
-    await expect(page.getByText("Inactivo de prueba", { exact: true }).filter({ visible: true })).toBeVisible();
   }
 });

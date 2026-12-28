@@ -164,7 +164,7 @@ describe("RankingTableQuery", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("excluye inactivos sin cambiar los puestos y mantiene lesionados en ambas vistas", async () => {
+  it("oculta inactivos de entrada sin cambiar los puestos y mantiene lesionados en ambas vistas", async () => {
     const user = userEvent.setup();
     const activityPlayers: PlayerComputedStats[] = players.map((player) => ({
       ...player,
@@ -175,15 +175,9 @@ describe("RankingTableQuery", () => {
     }));
     render(<RankingTableQuery initialPlayers={activityPlayers} organizationId="org-1" />);
 
-    const checkbox = screen.getByRole("checkbox", { name: "Excluir inactivos" });
-    expect(checkbox).not.toBeChecked();
-    expect(getBodyRows()).toHaveLength(3);
-    expect(screen.getAllByText("Inactivo")).toHaveLength(2);
-    expect(screen.getAllByText("Lesionado")).toHaveLength(2);
-
-    await user.click(checkbox);
-
     expect(getBodyRows()).toHaveLength(2);
+    const checkbox = screen.getByRole("checkbox", { name: "Incluir inactivos" });
+    expect(checkbox).not.toBeChecked();
     expect(screen.queryByText("GonzaMastro")).not.toBeInTheDocument();
     expect(getBodyRows()[0]).toHaveTextContent("#2");
     expect(getBodyRows()[0]).toHaveTextContent("LucasDias");
@@ -199,9 +193,16 @@ describe("RankingTableQuery", () => {
     expect(getBodyRows()[0]).toHaveTextContent("#3");
 
     await user.click(checkbox);
+    expect(checkbox).toBeChecked();
     expect(getBodyRows()).toHaveLength(3);
+    expect(screen.getAllByText("Inactivo")).toHaveLength(2);
+    expect(screen.getAllByText("Lesionado")).toHaveLength(2);
+    expect(screen.queryByText(/Se conservan los puestos/)).not.toBeInTheDocument();
     expect(within(screen.getByRole("table")).getByText("GonzaMastro")).toBeInTheDocument();
     expect(screen.getByLabelText(/^Estadísticas de GonzaMastro: puesto 1,/)).toBeInTheDocument();
+    await user.click(checkbox);
+    expect(screen.queryByText("GonzaMastro")).not.toBeInTheDocument();
+    expect(getBodyRows()[0]).toHaveTextContent("#3");
   });
 
   it("muestra la fecha de cancha sin correr el día al consultar otra temporada y distingue sin debut", async () => {
@@ -211,11 +212,14 @@ describe("RankingTableQuery", () => {
     ];
     render(<RankingTableQuery initialPlayers={activityPlayers} organizationId="org-1" season="2024" />);
 
+    const checkbox = screen.getByRole("checkbox", { name: "Incluir inactivos" });
+    expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
     expect(screen.getAllByText("8 partidos sin jugar")).toHaveLength(2);
     expect(screen.getAllByText("18/09/2026")).toHaveLength(2);
     expect(screen.getAllByText("1 partido sin jugar")).toHaveLength(2);
     expect(screen.getAllByText("Sin debut")).toHaveLength(2);
-    expect(screen.getByRole("checkbox", { name: "Excluir inactivos" })).toHaveAccessibleDescription(
+    expect(checkbox).toHaveAccessibleDescription(
       "Inactivo: 8 partidos finalizados seguidos sin jugar o 1 mes calendario desde el último partido. Sin debut, se considera inactivo. Los lesionados siguen visibles. La actividad es actual, independientemente de la temporada elegida."
     );
     const help = screen.getByRole("button", { name: "Cómo se determina la inactividad" });
@@ -226,7 +230,7 @@ describe("RankingTableQuery", () => {
     expect(description).toBeVisible();
     await userEvent.click(help);
     expect(description).not.toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Excluir inactivos" })).not.toBeChecked();
+    expect(checkbox).toBeChecked();
   });
 
   it("filtra la inactividad por un mes aunque no haya nuevos partidos y conserva al lesionado", async () => {
@@ -237,9 +241,6 @@ describe("RankingTableQuery", () => {
     ];
     render(<RankingTableQuery initialPlayers={activityPlayers} organizationId="org-1" />);
 
-    expect(screen.getAllByText("Inactivo")).toHaveLength(2);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Excluir inactivos" }));
-
     expect(screen.queryByText("LucasDias")).not.toBeInTheDocument();
     expect(getBodyRows()).toHaveLength(2);
     expect(getBodyRows()[0]).toHaveTextContent("GonzaMastro");
@@ -247,6 +248,9 @@ describe("RankingTableQuery", () => {
     expect(getBodyRows()[1]).toHaveTextContent("Gabi Lamine");
     expect(getBodyRows()[1]).toHaveTextContent("#3");
     expect(getBodyRows()[1]).toHaveTextContent("7 partidos sin jugar");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Incluir inactivos" }));
+    expect(screen.getAllByText("Inactivo")).toHaveLength(2);
+    expect(screen.getByLabelText(/^Estadísticas de LucasDias: puesto 2,.*inactivo$/)).toBeInTheDocument();
   });
 
   it("excluye de inmediato a quien no debutó aunque no se hayan jugado partidos y mantiene al lesionado sin debut", async () => {
@@ -258,16 +262,15 @@ describe("RankingTableQuery", () => {
     ];
     render(<RankingTableQuery initialPlayers={activityPlayers} organizationId="org-1" />);
 
-    expect(screen.getAllByText("Inactivo")).toHaveLength(2);
-    expect(screen.getAllByText("Sin debut")).toHaveLength(4);
-    await userEvent.click(screen.getByRole("checkbox", { name: "Excluir inactivos" }));
-
     expect(screen.queryByText("LucasDias")).not.toBeInTheDocument();
     expect(getBodyRows()).toHaveLength(2);
     const injuredRow = getBodyRows().find((row) => row.textContent?.includes("GonzaMastro"))!;
     expect(injuredRow).toHaveTextContent("Sin debut");
     expect(injuredRow).toHaveTextContent("Lesionado");
     expect(injuredRow).not.toHaveTextContent("Inactivo");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Incluir inactivos" }));
+    expect(screen.getAllByText("Inactivo")).toHaveLength(2);
+    expect(screen.getAllByText("Sin debut")).toHaveLength(4);
   });
 
   it("no inventa datos de actividad cuando un ranking anterior no los incluye", () => {
@@ -284,22 +287,22 @@ describe("RankingTableQuery", () => {
     const user = userEvent.setup();
     render(<RankingTableQuery initialPlayers={players.map((player) => ({ ...player, isAbsent: true }))} organizationId="org-1" />);
 
-    await user.click(screen.getByRole("checkbox", { name: "Excluir inactivos" }));
-
-    expect(screen.getAllByText("No hay jugadores visibles. Desactivá «Excluir inactivos» para ver a todos.")).toHaveLength(2);
+    expect(screen.getAllByText("No hay jugadores activos. Marcá «Incluir inactivos» para ver el ranking.")).toHaveLength(2);
     expect(screen.queryByText("No hay jugadores para este grupo.")).not.toBeInTheDocument();
     expect(screen.getByText("Mostrando 0 de 3 jugadores · Se conservan los puestos")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("checkbox", { name: "Excluir inactivos" }));
+    await user.click(screen.getByRole("checkbox", { name: "Incluir inactivos" }));
     expect(getBodyRows()).toHaveLength(3);
   });
 
   it("mantiene el estado vacío del grupo al activar el filtro sin jugadores", async () => {
     render(<RankingTableQuery initialPlayers={[]} organizationId="org-1" />);
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "Excluir inactivos" }));
+    expect(screen.getAllByText("No hay jugadores para este grupo.")).toHaveLength(2);
+    expect(screen.queryByText(/Se conservan los puestos/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Incluir inactivos" }));
 
     expect(screen.getAllByText("No hay jugadores para este grupo.")).toHaveLength(2);
-    expect(screen.queryByText(/No hay jugadores visibles/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No hay jugadores activos/)).not.toBeInTheDocument();
   });
 });
