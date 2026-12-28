@@ -60,7 +60,7 @@ export default async function RankingPage({
           />
         ) : null}
 
-        <RankingTableQuery initialPlayers={players} organizationId={organizationId} season={selectedSeason} />
+        <RankingTableQuery key={organizationId} initialPlayers={players} organizationId={organizationId} season={selectedSeason} />
       </div>
 
       <details className="text-sm text-slate-400">

@@ -174,6 +174,14 @@ export async function getOrganizationAdminData(organizationId: string) {
   };
 }
 
+export async function canArchiveGroupPlayers(organizationId: string) {
+  noStore();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.rpc("can_archive_group_players", { p_organization_id: organizationId });
+  if (error || typeof data !== "boolean") throw new Error("No pudimos consultar los permisos del plantel. Volvé a intentar.");
+  return data;
+}
+
 export async function getAdminPlayers(organizationId: string) {
   noStore();
   const supabase = await createSupabaseServerClient();

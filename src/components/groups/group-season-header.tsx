@@ -35,7 +35,7 @@ export function GroupSeasonHeader({ page, group, season, children }: GroupSeason
       </div>
       <nav aria-label="Estadísticas del grupo" className="grid grid-cols-2 gap-2 border-b border-slate-800 lg:hidden">
         {(["/ranking", "/matches"] as const).map((path) => (
-          <Link key={path} href={buildSeasonHref(path, group.slug, season)} aria-current={page === path ? "page" : undefined}
+          <Link key={path} href={buildSeasonHref(path, group.slug, path === "/matches" ? season : "current")} aria-current={page === path ? "page" : undefined}
             className={cn("flex min-h-11 items-center justify-center gap-2 border-b-[3px] text-sm font-semibold",
               page === path ? "border-accent text-accent" : "border-transparent text-slate-400 hover:text-white")}>
             <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">

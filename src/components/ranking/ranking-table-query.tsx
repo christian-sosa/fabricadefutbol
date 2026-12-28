@@ -210,24 +210,23 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
   const players = useMemo(() => rankPlayers(data ?? initialPlayers ?? []), [data, initialPlayers]);
   const [sortKey, setSortKey] = useState<SortKey>("rank");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
-  const [excludeAbsent, setExcludeAbsent] = useState(false);
+  const [includeAbsent, setIncludeAbsent] = useState(false);
   const [showActivityHelp, setShowActivityHelp] = useState(false);
   const activityDescriptionId = useId();
-  const absentCount = players.filter((player) => player.isAbsent && !player.isInjured).length;
+  const activePlayers = useMemo(() => players.filter((player) => !player.isAbsent || player.isInjured), [players]);
+  const absentCount = players.length - activePlayers.length;
+  const visiblePlayers = includeAbsent ? players : activePlayers;
+  const hasHiddenPlayers = visiblePlayers.length < players.length;
 
   const sortedPlayers = useMemo(
-    () => sortRankingPlayers(
-      excludeAbsent ? players.filter((player) => !player.isAbsent || player.isInjured) : players,
-      sortKey,
-      sortDirection
-    ),
-    [players, sortDirection, sortKey, excludeAbsent]
+    () => sortRankingPlayers(visiblePlayers, sortKey, sortDirection),
+    [visiblePlayers, sortDirection, sortKey]
   );
 
   const emptyMessage = isFetching
     ? "Cargando ranking..."
-    : excludeAbsent && players.length > 0
-      ? "No hay jugadores visibles. Desactivá «Excluir inactivos» para ver a todos."
+    : hasHiddenPlayers
+      ? "No hay jugadores activos. Marcá «Incluir inactivos» para ver el ranking."
       : "No hay jugadores para este grupo.";
 
   const onSort = (nextSortKey: SortKey) => {
@@ -250,12 +249,12 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
             <label className="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-200 min-[370px]:text-sm">
               <input
                 aria-describedby={activityDescriptionId}
-                checked={excludeAbsent}
+                checked={includeAbsent}
                 className="h-4 w-4 accent-emerald-400"
-                onChange={(event) => setExcludeAbsent(event.target.checked)}
+                onChange={(event) => setIncludeAbsent(event.target.checked)}
                 type="checkbox"
               />
-              Excluir inactivos
+              Incluir inactivos
               {absentCount > 0 ? <span aria-hidden="true" className="hidden text-xs text-muted min-[370px]:inline">({absentCount})</span> : null}
             </label>
             <button
@@ -302,7 +301,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
         <p className="max-w-3xl pb-3 pr-3 text-xs leading-relaxed text-muted" hidden={!showActivityHelp} id={activityDescriptionId}>
           Inactivo: {ABSENT_MATCH_THRESHOLD} partidos finalizados seguidos sin jugar o 1 mes calendario desde el último partido. Sin debut, se considera inactivo. Los lesionados siguen visibles. La actividad es actual, independientemente de la temporada elegida.
         </p>
-        {excludeAbsent ? <p aria-live="polite" className="pb-2 pr-2 text-xs text-muted">Mostrando {sortedPlayers.length} de {players.length} jugadores · Se conservan los puestos</p> : null}
+        {hasHiddenPlayers ? <p aria-live="polite" className="pb-2 pr-2 text-xs text-muted">Mostrando {sortedPlayers.length} de {players.length} jugadores · Se conservan los puestos</p> : null}
       </div>
 
       <div className="lg:hidden">

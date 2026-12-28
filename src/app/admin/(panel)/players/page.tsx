@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { deletePlayerAction } from "@/app/admin/(panel)/players/actions";
 import {
-  deletePlayerAction
-} from "@/app/admin/(panel)/players/actions";
-import { createPlayerFormAction, updatePlayersFormAction, uploadPlayerPhotoFormAction } from "@/app/admin/(panel)/form-actions";
+  createPlayerFormAction, setPlayerArchivedFormAction, setPlayerInjuryFormAction,
+  updatePlayersFormAction, uploadPlayerPhotoFormAction
+} from "@/app/admin/(panel)/form-actions";
 import { ActionForm } from "@/components/ui/action-form";
 import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { AdminCurrentGroupCard } from "@/components/admin/admin-current-group-card";
 import { PhotoUploadInput } from "@/components/admin/photo-upload-input";
-import { PlayerInjuryForm } from "@/components/admin/player-injury-form";
+import { PlayerStatusForm } from "@/components/admin/player-status-form";
 import { PlayerPositionFields } from "@/components/admin/player-position-fields";
 import { PlayerRosterActions } from "@/components/admin/player-roster-actions";
 import { PlayersRosterGuard, PlayersRosterPendingStatus } from "@/components/admin/players-roster-guard";
@@ -23,7 +24,7 @@ import { secondaryActionClass } from "@/components/ui/styles";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
 import { MATCH_MODALITIES } from "@/lib/constants";
 import { DEFAULT_SKILL_LEVEL, formatSkillLevelLabel, SKILL_LEVEL_OPTIONS } from "@/lib/domain/skill-level";
-import { getAdminPlayers } from "@/lib/queries/admin";
+import { canArchiveGroupPlayers, getAdminPlayers } from "@/lib/queries/admin";
 import { withOrgQuery } from "@/lib/org";
 import { BulkCreatePlayersForm } from "./bulk-create-form";
 
@@ -34,6 +35,35 @@ const secondaryActionLinkClass = secondaryActionClass;
 
 const playersRosterGridColumns =
   "lg:grid-cols-[minmax(180px,1.2fr)_minmax(160px,0.8fr)_minmax(320px,1.6fr)_120px]";
+
+function PlayerArchiveForm({ organizationId, player }: {
+  organizationId: string;
+  player: Awaited<ReturnType<typeof getAdminPlayers>>[number];
+}) {
+  const archive = player.active;
+  return (
+    <PlayerStatusForm
+      action={setPlayerArchivedFormAction}
+      confirmMessage={archive
+        ? `¿Querés archivar a ${player.full_name}? Sale del plantel actual y conserva su ficha, partidos y estadísticas. Podés recuperar la ficha desde Archivados.`
+        : `¿Querés que ${player.full_name} vuelva al plantel actual con la misma ficha, partidos y estadísticas?`}
+      organizationId={organizationId}
+      playerId={player.id}
+    >
+      {archive ? <PlayersRosterPendingStatus /> : null}
+      <input name="archived" type="hidden" value={archive ? "true" : "false"} />
+      <input name="expectedUpdatedAt" type="hidden" value={player.updated_at} />
+      <FormSubmitButton
+        aria-describedby={archive ? undefined : `archived-name-${player.id}`}
+        className={archive ? "px-3 text-xs" : "w-full sm:w-auto"}
+        pendingLabel={archive ? "Archivando…" : "Recuperando…"}
+        variant="secondary"
+      >
+        {archive ? "Archivar" : "Volver al plantel"}
+      </FormSubmitButton>
+    </PlayerStatusForm>
+  );
+}
 
 export default async function AdminPlayersPage({
   searchParams
@@ -48,29 +78,40 @@ export default async function AdminPlayersPage({
     const separator = target.includes("?") ? "&" : "?";
     redirect(`${target}${separator}error=${encodeURIComponent(writeAccess.reason ?? "No tienes permisos para editar este grupo.")}`);
   }
-  const players = await getAdminPlayers(selectedOrganization.id);
+  const [allPlayers, canArchive] = await Promise.all([
+    getAdminPlayers(selectedOrganization.id),
+    canArchiveGroupPlayers(selectedOrganization.id)
+  ]);
+  const players = canArchive ? allPlayers.filter((player) => player.active) : allPlayers;
+  const archivedPlayers = canArchive ? allPlayers.filter((player) => !player.active) : [];
+  const playerCount = players.length === 1 ? "1 jugador" : `${players.length} jugadores`;
   const error = resolvedSearchParams.error;
   const success = resolvedSearchParams.success;
   const formRenderKey = `${selectedOrganization.id}:${resolvedSearchParams.refresh ?? "base"}`;
   const bulkFormId = `bulk-players-form-${selectedOrganization.id}`;
-  const showCreateForm = resolvedSearchParams.view === "new" || players.length === 0;
-  const showEditRoster = !showCreateForm;
+  const showNavigation = canArchive || players.length > 0;
+  const showArchive = canArchive && resolvedSearchParams.view === "archive";
+  const showCreateForm = !showNavigation || resolvedSearchParams.view === "new" || (!resolvedSearchParams.view && !allPlayers.length);
+  const showEditRoster = !showCreateForm && !showArchive;
   const modality = MATCH_MODALITIES.find((value) => value === resolvedSearchParams.modality);
   const justAddedList = showEditRoster && resolvedSearchParams.from === "list" && Boolean(success);
   const createHref = withOrgQuery(`/admin/players?view=new${modality ? `&modality=${modality}` : ""}`, selectedOrganization.slug);
   const editHref = withOrgQuery("/admin/players?view=edit", selectedOrganization.slug);
+  const archiveHref = withOrgQuery("/admin/players?view=archive", selectedOrganization.slug);
   const matchHref = withOrgQuery(modality ? `/admin/matches/new?modality=${modality}` : "/admin/matches/new", selectedOrganization.slug);
 
   return (
     <div className="space-y-4">
       <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} compact={showCreateForm || justAddedList} />
 
-      {players.length > 0 ? <Card>
+      {showNavigation ? <Card>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 className="text-xl font-bold text-white">Gestión de jugadores</h1>
             <CardDescription className="mt-1">
-              {players.length === 1 ? "1 jugador cargado" : `${players.length} jugadores cargados`} en {selectedOrganization.name}.
+              {canArchive
+                ? `${playerCount} en el plantel actual de ${selectedOrganization.name}.`
+                : `${playerCount} ${players.length === 1 ? "cargado" : "cargados"} en ${selectedOrganization.name}.`}
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -78,8 +119,13 @@ export default async function AdminPlayersPage({
               Alta de jugador
             </Link>
             <Link aria-current={showEditRoster ? "page" : undefined} className={showEditRoster && !justAddedList ? primaryActionLinkClass : secondaryActionLinkClass} href={editHref}>
-              Editar planilla
+              {canArchive ? "Plantel actual" : "Editar planilla"}
             </Link>
+            {canArchive ? (
+              <Link aria-current={showArchive ? "page" : undefined} className={showArchive ? primaryActionLinkClass : secondaryActionLinkClass} href={archiveHref}>
+                Archivados ({archivedPlayers.length})
+              </Link>
+            ) : null}
           </div>
         </div>
 
@@ -99,13 +145,16 @@ export default async function AdminPlayersPage({
 
       {showCreateForm ? (
         <Card>
-          {players.length === 0 ? (
+          {!showNavigation ? (
             <h1 className="text-2xl font-black tracking-tight text-white">Cargá tus primeros jugadores</h1>
-          ) : <CardTitle>Sumá jugadores en una sola tanda</CardTitle>}
+          ) : <CardTitle>{allPlayers.length ? "Sumá jugadores en una sola tanda" : "Cargá tus primeros jugadores"}</CardTitle>}
           <CardDescription className="mt-2 text-slate-300">
             Pegá la lista de WhatsApp, incluso si está numerada. Todos empiezan con nivel Intermedio y podés cambiarlo después.
           </CardDescription>
-          <BulkCreatePlayersForm key={selectedOrganization.id} existingNames={players.map((player) => player.full_name)}
+          {archivedPlayers.length > 0 ? (
+            <p className="mt-2 text-sm text-slate-300">Si el jugador ya estaba en el grupo, recuperá su ficha desde Archivados.</p>
+          ) : null}
+          <BulkCreatePlayersForm key={selectedOrganization.id} existingNames={allPlayers.map((player) => player.full_name)}
             modality={modality} organizationId={selectedOrganization.id} />
         </Card>
       ) : null}
@@ -118,7 +167,7 @@ export default async function AdminPlayersPage({
           </CardDescription>
           <ActionForm action={createPlayerFormAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_220px_minmax(0,1.2fr)] lg:items-start">
             <input name="organizationId" type="hidden" value={selectedOrganization.id} />
-            {players.length === 0 || modality ? <input name="from" type="hidden" value="list" /> : null}
+            {allPlayers.length === 0 || modality ? <input name="from" type="hidden" value="list" /> : null}
             {modality ? <input name="modality" type="hidden" value={modality} /> : null}
             <label className="grid gap-1 text-sm text-slate-300">
               Nombre completo
@@ -143,7 +192,38 @@ export default async function AdminPlayersPage({
         </Card>
       ) : null}
 
-      {showEditRoster ? (
+      {showArchive ? (
+        <Card>
+          <CardTitle>Jugadores archivados</CardTitle>
+          {archivedPlayers.length ? (
+            <>
+              <CardDescription className="mt-1">Cada jugador conserva su ficha, partidos y estadísticas. Para convocarlo de nuevo, devolvelo al plantel.</CardDescription>
+              <ul className="mt-4 divide-y divide-slate-800">
+                {archivedPlayers.map((player) => (
+                  <li className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between" data-archived-player={player.id} key={player.id}>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <PlayerAvatar hasPhoto={Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.id} size="sm" />
+                      <span className="min-w-0 font-semibold text-slate-100 [overflow-wrap:anywhere]" id={`archived-name-${player.id}`}>{player.full_name}</span>
+                    </div>
+                    <PlayerArchiveForm organizationId={selectedOrganization.id} player={player} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : <CardDescription className="mt-2">No hay jugadores archivados.</CardDescription>}
+        </Card>
+      ) : null}
+
+      {showEditRoster && !players.length ? (
+        <Card>
+          <CardTitle>El plantel actual está vacío</CardTitle>
+          <CardDescription className="mt-2">
+            {archivedPlayers.length ? "Podés recuperar fichas desde Archivados o dar de alta a un jugador nuevo." : "Elegí Alta de jugador para cargar a los primeros jugadores."}
+          </CardDescription>
+        </Card>
+      ) : null}
+
+      {showEditRoster && players.length > 0 ? (
         <Card>
           <CardTitle>Editar planilla de jugadores</CardTitle>
           <CardDescription>
@@ -233,10 +313,8 @@ export default async function AdminPlayersPage({
                   <div className="min-w-0">
                     <p className="mb-2 text-xs font-semibold text-slate-300">Estado y plantel</p>
                     <div className="flex flex-wrap items-start gap-2">
-                      <PlayerInjuryForm organizationId={selectedOrganization.id}>
+                      <PlayerStatusForm action={setPlayerInjuryFormAction} organizationId={selectedOrganization.id} playerId={player.id}>
                         <PlayersRosterPendingStatus />
-                        <input name="organizationId" type="hidden" value={selectedOrganization.id} />
-                        <input name="playerId" type="hidden" value={player.id} />
                         <input name="isInjured" type="hidden" value={player.is_injured ? "false" : "true"} />
                         <FormSubmitButton
                           aria-describedby="player-injury-help"
@@ -247,16 +325,18 @@ export default async function AdminPlayersPage({
                         >
                           {player.is_injured ? "Marcar recuperado" : "Marcar lesionado"}
                         </FormSubmitButton>
-                      </PlayerInjuryForm>
-                      <form action={deletePlayerAction}>
+                      </PlayerStatusForm>
+                      {canArchive ? <PlayerArchiveForm organizationId={selectedOrganization.id} player={player} /> : null}
+                      <form action={deletePlayerAction} className={canArchive ? "flex w-full flex-wrap items-center gap-2 border-t border-slate-700 pt-3" : undefined}>
                         <input name="organizationId" type="hidden" value={selectedOrganization.id} />
                         <input name="deletePlayerId" type="hidden" value={player.id} />
                         <ConfirmSubmitButton
                           className="px-3 text-xs"
-                          confirmMessage={`Estas seguro de eliminar a ${player.full_name}?`}
+                          confirmMessage={`¿Querés eliminar a ${player.full_name}? Si no tiene historial, la ficha se borrará de forma permanente.`}
                           label="Eliminar"
                           variant="danger"
                         />
+                        {canArchive ? <p className="min-w-32 flex-1 text-xs text-slate-300">Sin historial, el borrado es permanente.</p> : null}
                       </form>
                     </div>
                   </div>

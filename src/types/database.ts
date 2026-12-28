@@ -721,6 +721,11 @@ export type Database = {
       set_group_archived: { Args: { p_organization_id: string; p_archived: boolean }; Returns: Json };
       purge_group: { Args: { p_organization_id: string }; Returns: Json };
       delete_group_player: { Args: { p_player_id: string; p_organization_id: string }; Returns: Json };
+      can_archive_group_players: { Args: { p_organization_id: string }; Returns: boolean };
+      set_group_player_archived: {
+        Args: { p_organization_id: string; p_player_id: string; p_archived: boolean; p_expected_updated_at: string };
+        Returns: boolean;
+      };
       save_group_roster: { Args: { p_organization_id: string; p_rows: Json }; Returns: number };
       retire_group_player_photo: { Args: { p_player_id: string; p_organization_id: string; p_expected_path: string; p_activity_before: string }; Returns: boolean };
       enqueue_media_cleanup: { Args: { p_bucket: string; p_path: string; p_pending_upload?: boolean }; Returns: undefined };

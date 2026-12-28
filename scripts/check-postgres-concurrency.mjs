@@ -205,6 +205,52 @@ async function revokeWhileWaiting(controller, worker, pids) {
   console.log("PostgreSQL 17: permiso revocado durante lock real rechazado sin escrituras parciales; control positivo valido.");
 }
 
+async function revokeWhileArchivingPlayer(controller, worker, pids) {
+  const playerId = id(20);
+  const enabled = await privateQuery(controller,
+    "update app_dev_private.organization_player_limits set player_archive_enabled=true where organization_id=$1 and not player_archive_enabled",
+    [sportingGroup], "Habilitar archivo en el grupo sintetico");
+  assert.equal(enabled.rowCount, 1);
+  await privateQuery(controller, "insert into app_dev.organization_admins(organization_id,admin_id,created_by) values($1,$2,$3)",
+    [sportingGroup, member, owner]);
+  // JSON preserves the full timestamp used by the optimistic version check.
+  const readPlayer = async (client) => (await privateQuery(client,
+    "select to_jsonb(p) as player from app_dev.players p where organization_id=$1 and id=$2",
+    [sportingGroup, playerId])).rows[0].player;
+  const before = await readPlayer(controller);
+  assert.equal(before.active, true);
+  const archive = () => privateQuery(worker,
+    "select app_dev.set_group_player_archived($1,$2,true,$3::timestamptz) as changed",
+    [sportingGroup, playerId, before.updated_at], "Archivar jugador con historial");
+  let pending;
+  await preserveFailureDuringCleanup(async () => {
+    // The same member, player and version must work before the revocation.
+    await authenticate(worker, member);
+    await privateQuery(worker, "begin");
+    assert.equal((await archive()).rows[0].changed, true);
+    assert.equal((await readPlayer(worker)).active, false);
+    await privateQuery(worker, "rollback");
+
+    await holdGroup(controller, sportingGroup);
+    pending = observeQuery(archive());
+    await waitForDatabaseLock(controller, pids.controller, pids.worker, pending);
+    await authenticate(controller, owner);
+    const removed = await privateQuery(controller,
+      "delete from app_dev.organization_admins where organization_id=$1 and admin_id=$2", [sportingGroup, member]);
+    assert.equal(removed.rowCount, 1);
+    await privateQuery(controller, "reset role; commit");
+    const outcome = await pending.promise;
+    assert.equal(outcome.ok, false, "La revocación durante el bloqueo debe impedir el archivado.");
+    assert.equal(outcome.error.code, "42501");
+    assert.deepEqual(await readPlayer(controller), before, "El archivado rechazado debe conservar al jugador activo y sin cambios.");
+  }, async () => {
+    await rollbackThenReset(controller);
+    if (pending) await pending.promise;
+    await rollbackThenReset(worker);
+  });
+  console.log("PostgreSQL 17: archivado autorizado y revocación durante el bloqueo verificados.");
+}
+
 async function newPhotoWhileRetiring(controller, worker, pids) {
   await authenticate(controller, owner);
   const reservation = (await privateQuery(controller, "select app_dev.reserve_group_player_photo($1,$2,$3) as result",
@@ -468,6 +514,7 @@ async function runSyntheticScenario(config, sources, failAfterSchema) {
     assert.notEqual(pids.controller, pids.worker, "Las carreras requieren dos conexiones PostgreSQL independientes.");
     await saveRosterWhileWaiting(controller, worker, pids);
     await revokeWhileWaiting(controller, worker, pids);
+    await revokeWhileArchivingPlayer(controller, worker, pids);
     await newPhotoWhileRetiring(controller, worker, pids);
     await venuesRespectGroupAndCapacity(controller, worker, pids);
     await deleteFinishedMatchWhileWaiting(controller, worker, pids);

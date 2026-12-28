@@ -6,19 +6,30 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPlayersPage from "@/app/admin/(panel)/players/page";
 import { organizationQueryKeys } from "@/lib/query/keys";
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), upload: vi.fn(), injury: vi.fn() }));
-vi.mock("@/app/admin/(panel)/players/actions", () => ({ deletePlayerAction: vi.fn(), bulkCreatePlayersAction: vi.fn() }));
-vi.mock("@/app/admin/(panel)/form-actions", () => ({ createPlayerFormAction: mocks.create, updatePlayersFormAction: mocks.update, uploadPlayerPhotoFormAction: mocks.upload, setPlayerInjuryFormAction: mocks.injury }));
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(), update: vi.fn(), upload: vi.fn(), injury: vi.fn(), archive: vi.fn(), remove: vi.fn(),
+  players: vi.fn(), canArchive: vi.fn()
+}));
+vi.mock("@/app/admin/(panel)/players/actions", () => ({ deletePlayerAction: mocks.remove, bulkCreatePlayersAction: vi.fn() }));
+vi.mock("@/app/admin/(panel)/form-actions", () => ({
+  createPlayerFormAction: mocks.create, updatePlayersFormAction: mocks.update, uploadPlayerPhotoFormAction: mocks.upload,
+  setPlayerInjuryFormAction: mocks.injury, setPlayerArchivedFormAction: mocks.archive
+}));
 vi.mock("@/components/admin/admin-current-group-card", () => ({ AdminCurrentGroupCard: () => <p>Grupo actual: Los viernes</p> }));
 vi.mock("@/lib/auth/admin", () => ({ requireAdminOrganization: async () => ({ admin: {}, selectedOrganization: { id: "org-1", slug: "viernes", name: "Los viernes" } }), getOrganizationWriteAccess: async () => ({ canWrite: true }) }));
-vi.mock("@/lib/queries/admin", () => ({ getAdminPlayers: async () => [
-  { id: "player-1", full_name: "Ana Pérez", skill_level: 3, photo_path: null, is_injured: false, preferred_position: "DEF", secondary_position: "MID", updated_at: "2026-01-01T01:02:03.123456+00:00" },
-  { id: "player-2", full_name: "Luz Díaz", skill_level: 4, photo_path: null, is_injured: true, updated_at: "2026-01-01T01:02:03.123457+00:00" }
-] }));
+vi.mock("@/lib/queries/admin", () => ({ getAdminPlayers: mocks.players, canArchiveGroupPlayers: mocks.canArchive }));
+const players = [
+  { id: "player-1", active: true, full_name: "Ana Pérez", skill_level: 3, photo_path: null, is_injured: false, preferred_position: "DEF", secondary_position: "MID", updated_at: "2026-01-01T01:02:03.123456+00:00" },
+  { id: "player-2", active: true, full_name: "Luz Díaz", skill_level: 4, photo_path: null, is_injured: true, updated_at: "2026-01-01T01:02:03.123457+00:00" }
+];
 let queryClient: QueryClient;
 beforeEach(() => {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
   window.sessionStorage.clear();
+  mocks.players.mockReset().mockResolvedValue(players);
+  mocks.canArchive.mockReset().mockResolvedValue(false);
+  mocks.archive.mockReset().mockResolvedValue({ error: null });
+  mocks.remove.mockReset();
   mocks.create.mockReset().mockResolvedValue({ error: null });
   mocks.update.mockReset().mockResolvedValue({ error: null }); mocks.upload.mockReset(); mocks.injury.mockReset().mockResolvedValue({ error: null });
 });
@@ -35,6 +46,119 @@ function actionsPanel(playerName: string) {
 }
 
 describe("planilla de jugadores", () => {
+  it("sin permiso ignora la URL de archivados y conserva la planilla completa sin acciones de archivo", async () => {
+    mocks.players.mockResolvedValue([players[0], { ...players[1], active: false }]);
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "archive" }) }));
+    expect(screen.getByRole("link", { name: "Editar planilla" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: /Archivados|Plantel actual/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Volver al plantel")).not.toBeInTheDocument();
+    expect(screen.queryByText("Archivar")).not.toBeInTheDocument();
+    const form = screen.getByRole("button", { name: "Guardar toda la planilla" }).closest("form")!;
+    expect(new FormData(form).getAll("playerId")).toEqual(["player-1", "player-2"]);
+  });
+
+  it("edita sólo el plantel actual pero reconoce los nombres archivados al pegar una lista", async () => {
+    const user = userEvent.setup();
+    mocks.canArchive.mockResolvedValue(true);
+    mocks.players.mockResolvedValue([{ ...players[0], active: false }, players[1]]);
+    const view = render(await AdminPlayersPage({ searchParams: Promise.resolve({}) }));
+    expect(mocks.canArchive).toHaveBeenCalledWith("org-1");
+    expect(screen.getByRole("link", { name: "Plantel actual" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Archivados (1)" })).toHaveAttribute("href", "/admin/players?view=archive&org=viernes");
+    expect(screen.queryByRole("textbox", { name: "Nombre de Ana Pérez" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Nombre de Luz Díaz" }), " R.");
+    await user.click(screen.getByRole("button", { name: "Guardar toda la planilla" }));
+    const data = mocks.update.mock.calls[0][0] as FormData;
+    expect(data.getAll("playerId")).toEqual(["player-2"]);
+    expect(data.getAll("expectedUpdatedAt")).toEqual(["2026-01-01T01:02:03.123457+00:00"]);
+    expect(data.getAll("fullName")).toEqual(["Luz Díaz R."]);
+    view.unmount();
+
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "new" }) }));
+    await user.click(screen.getByRole("textbox", { name: "Nombres de jugadores, uno por línea" }));
+    await user.paste("ANA PÉREZ");
+    expect(screen.getByRole("status", { name: "Vista previa de la lista" })).toHaveTextContent("ya están en el grupo");
+    expect(screen.getByRole("button", { name: "Cargar lista de jugadores" })).toBeDisabled();
+    expect(screen.getByText(/recuperá.*Archivados/i)).toBeVisible();
+  });
+
+  it("protege las ediciones, distingue eliminar de archivar y conserva la versión de la ficha al confirmar", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.canArchive.mockResolvedValue(true);
+    mocks.archive.mockResolvedValueOnce({ error: "La ficha cambió. Recargá el plantel." });
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({}) }));
+    await user.click(screen.getByRole("button", { name: "Acciones de Ana Pérez" }));
+    const archive = screen.getByRole("button", { name: "Archivar" });
+    const name = screen.getByRole("textbox", { name: "Nombre de Luz Díaz" });
+    await user.type(name, " R.");
+    await user.click(archive);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(screen.getByText(/Guardá o descartá la planilla/)).toHaveFocus();
+    expect(name).toHaveValue("Luz Díaz R.");
+    await user.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(within(actionsPanel("Ana Pérez")).getByText("Sin historial, el borrado es permanente.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Eliminar" }));
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/Ana Pérez.*permanente/i));
+    expect(mocks.remove).not.toHaveBeenCalled();
+    await user.click(archive);
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/Ana Pérez.*ficha.*partidos.*estadísticas/i));
+    expect(mocks.archive).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await user.click(archive);
+    expect(await screen.findByRole("alert")).toHaveTextContent("La ficha cambió. Recargá el plantel.");
+    expect(archive).toBeEnabled();
+    expect(Object.fromEntries(mocks.archive.mock.calls[0][0] as FormData)).toEqual({
+      organizationId: "org-1", playerId: "player-1", archived: "true", expectedUpdatedAt: "2026-01-01T01:02:03.123456+00:00"
+    });
+    expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("permite volver al plantel con la misma ficha cuando todos están archivados y refresca el ranking", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mocks.canArchive.mockResolvedValue(true);
+    mocks.players.mockResolvedValue([{ ...players[0], active: false, updated_at: "2026-03-02T00:00:00.654321+00:00" }]);
+    const view = render(await AdminPlayersPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByText(/El plantel actual está vacío/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Guardar toda la planilla" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Archivados (1)" })).toHaveAttribute("href", "/admin/players?view=archive&org=viernes");
+    view.unmount();
+
+    const key = organizationQueryKeys.standings("org-1");
+    queryClient.setQueryDefaults(key, { queryFn: async () => [{ playerId: "player-1" }] });
+    queryClient.setQueryData(key, []);
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "archive" }) }));
+    expect(screen.getByRole("link", { name: "Archivados (1)" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Plantel actual" })).toHaveAttribute("href", "/admin/players?view=edit&org=viernes");
+    expect(screen.queryByRole("button", { name: "Eliminar" })).not.toBeInTheDocument();
+    const restore = within(screen.getByRole("listitem")).getByRole("button", { name: "Volver al plantel" });
+    await user.click(restore);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Ana Pérez"));
+    expect(mocks.archive).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await user.click(restore);
+    await waitFor(() => expect(queryClient.getQueryData(key)).toEqual([{ playerId: "player-1" }]));
+    expect(Object.fromEntries(mocks.archive.mock.calls[0][0] as FormData)).toEqual({
+      organizationId: "org-1", playerId: "player-1", archived: "false", expectedUpdatedAt: "2026-03-02T00:00:00.654321+00:00"
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("muestra el archivo vacío incluso si todavía no hay jugadores", async () => {
+    mocks.players.mockResolvedValue([]);
+    mocks.canArchive.mockResolvedValue(true);
+    const firstVisit = render(await AdminPlayersPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("heading", { name: "Cargá tus primeros jugadores" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Archivados (0)" })).toHaveAttribute("href", "/admin/players?view=archive&org=viernes");
+    firstVisit.unmount();
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "archive" }) }));
+    expect(screen.getByRole("link", { name: "Archivados (0)" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText(/No hay jugadores archivados/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Guardar toda la planilla" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear jugador" })).not.toBeInTheDocument();
+  });
   it("abre la planilla por defecto con navegación al alta y niveles editables del 1 al 7", async () => {
     const user = userEvent.setup();
     render(await AdminPlayersPage({ searchParams: Promise.resolve({}) }));

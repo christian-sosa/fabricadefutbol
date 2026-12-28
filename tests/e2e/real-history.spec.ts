@@ -128,18 +128,34 @@ test("historial real pagina y filtra temporadas; ranking calcula ocho ausencias,
     expect(Date.parse(previousSeasonOnly!.lastPlayedAt!)).toBe(Date.parse(matches[11].scheduled_at));
     expect(standings.find(({ playerId }) => playerId === players[2].id)).toMatchObject({ matchesPlayed: 0, isAbsent: true, lastPlayedAt: null });
   }
-  await page.goto(`/ranking?org=${group.slug}&season=current`);
-  await expect(page.getByText(players[0].full_name, { exact: true }).filter({ visible: true })).toBeVisible();
+  // La navegación desde el historial anterior debe abrir el ranking del año en curso.
+  const ranking = page.getByRole("link", { name: "Ranking", exact: true }).filter({ visible: true });
+  await ranking.click();
+  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === group.slug && !url.searchParams.has("season"));
+  const seasons = page.getByRole("navigation", { name: "Filtrar temporada" });
+  const currentLink = seasons.getByRole("link", { name: `E2E Temporada ${year}`, exact: true });
+  await expect(currentLink).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("11 partidos", { exact: true })).toBeVisible();
+  const includeAbsent = page.getByRole("checkbox", { name: "Incluir inactivos", exact: true });
+  await expect(includeAbsent).not.toBeChecked();
   const inactive = page.getByText(players[0].full_name, { exact: true }).filter({ visible: true });
   const injured = page.getByText(players[3].full_name, { exact: true }).filter({ visible: true });
   const inactiveRow = page.locator("tbody tr, article").filter({ has: page.getByText(players[0].full_name, { exact: true }) }).filter({ visible: true });
   const injuredRow = page.locator("tbody tr, article").filter({ has: page.getByText(players[3].full_name, { exact: true }) }).filter({ visible: true });
-  await expect(inactiveRow.getByText("Inactivo", { exact: true })).toBeVisible();
   await expect(injuredRow.getByText("Lesionado", { exact: true })).toBeVisible();
   await expect(injuredRow.getByText("Inactivo", { exact: true })).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Excluir inactivos", exact: true }).check();
   await expect(inactive).toHaveCount(0);
   await expect(page.getByText(players[2].full_name, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await expect(injured).toBeVisible();
   await expect(page.getByText(players[4].full_name, { exact: true }).filter({ visible: true })).toBeVisible();
+  await includeAbsent.check();
+  await expect(inactiveRow.getByText("Inactivo", { exact: true })).toBeVisible();
+  await expect(page.getByText(players[2].full_name, { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(injuredRow.getByText("Lesionado", { exact: true })).toBeVisible();
+  await seasons.getByRole("link", { name: previousLabel, exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("season") === previousSeason);
+  await expect(page.getByText("2 partidos", { exact: true })).toBeVisible();
+  await ranking.click();
+  await expect(currentLink).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("11 partidos", { exact: true })).toBeVisible();
 });

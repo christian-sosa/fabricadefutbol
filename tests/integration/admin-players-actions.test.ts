@@ -52,7 +52,7 @@ vi.mock("@/lib/player-photos", async (importOriginal) => ({
   optimizePlayerAvatarImage: vi.fn(async () => Buffer.from("webp"))
 }));
 
-import { bulkCreatePlayersAction, bulkUpdatePlayersAction, createPlayerAction, setPlayerInjuryAction, uploadPlayerPhotoAction } from "@/app/admin/(panel)/players/actions";
+import { bulkCreatePlayersAction, bulkUpdatePlayersAction, createPlayerAction, setPlayerArchivedAction, setPlayerInjuryAction, uploadPlayerPhotoAction } from "@/app/admin/(panel)/players/actions";
 import { assertOrganizationAdminAction } from "@/lib/auth/admin";
 import { refreshOrganizationPublicSnapshotSafe } from "@/lib/queries/public";
 import { createFakeSupabase } from "../helpers/fake-supabase";
@@ -339,6 +339,52 @@ describe("admin players actions", () => {
     }));
     return requests;
   }
+
+  // Enviar el estado deseado y la versión exacta evita reactivar con un reintento
+  // o sobrescribir un cambio posterior. Solo un éxito puede refrescar la parte pública.
+  function archiveForm(archived: string) {
+    const form = new FormData();
+    form.set("organizationId", organizationId);
+    form.set("playerId", playerId);
+    form.set("archived", archived);
+    form.set("expectedUpdatedAt", "2026-12-08T14:02:03.123456+00:00");
+    return form;
+  }
+
+  it.each([["true", true, "archivado"], ["false", false, "volvió"]] as const)(
+    "envía un único cambio de archivo (%s) y actualiza el plantel y el ranking", async (input, archived, message) => {
+      const requests = captureRosterRequest(() => Response.json(true));
+      await expect(setPlayerArchivedAction(archiveForm(input))).rejects.toMatchObject({
+        url: expect.stringContaining(encodeURIComponent(message))
+      });
+      expect(assertOrganizationAdminAction).toHaveBeenCalledWith(organizationId);
+      expect(requests).toEqual([{ method: "POST", path: "/rest/v1/rpc/set_group_player_archived", body: {
+        p_organization_id: organizationId, p_player_id: playerId, p_archived: archived,
+        p_expected_updated_at: "2026-12-08T14:02:03.123456+00:00"
+      } }]);
+      expect(refreshOrganizationPublicSnapshotSafe).toHaveBeenCalledWith(organizationId);
+      for (const path of ["/ranking", "/admin/players", "/admin/matches/new", "/groups", `/players/${playerId}`]) {
+        expect(revalidatePathMock).toHaveBeenCalledWith(path);
+      }
+    });
+
+  it.each([["PT409", "partido pendiente"], ["42501", "grupo seleccionado"], ["40001", "ficha cambió"]])(
+    "explica el rechazo %s sin anunciar un archivo ni exponer detalles privados", async (code, hint) => {
+      captureRosterRequest(() => Response.json({ code, message: "private-info" }, { status: 409 }));
+      await expect(setPlayerArchivedAction(archiveForm("true"))).rejects.toMatchObject({url: expect.stringContaining(encodeURIComponent(hint))});
+      expect(redirectMock.mock.calls[0][0]).not.toContain("private-info");
+      expect(revalidatePathMock).not.toHaveBeenCalled();
+      expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
+    });
+
+  it("no convierte una acción o versión faltante en una reincorporación", async () => {
+    for (const field of ["archived", "expectedUpdatedAt", "organizationId", "playerId"]) {
+      const form = archiveForm("true");
+      form.delete(field);
+      await expect(setPlayerArchivedAction(form)).rejects.toMatchObject({url: expect.stringContaining("error=")});
+    }
+    expect(createSupabaseServerClientMock).not.toHaveBeenCalled();
+  });
 
   it("permite guardar la planilla sin editar rendimiento ni borrar posiciones omitidas", async () => {
     const requests = captureRosterRequest(() => Response.json(1));

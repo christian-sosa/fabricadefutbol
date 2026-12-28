@@ -38,6 +38,9 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   await expect(page.getByRole("status").filter({ hasText: "10 jugadores cargados." })).toBeVisible();
   await page.reload();
   await expect(page.locator("[data-roster-player]")).toHaveCount(10);
+  // Un grupo recién creado no debe heredar el archivo del grupo personal.
+  await expect(page.getByRole("link", { name: /^Archivados/ })).toHaveCount(0);
+  await expect(page.locator('input[name="archived"]')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("alta-plantel.png"), animations: "disabled" });
   const roster = await client.from("players").select("id, full_name, current_rating").eq("organization_id", group.id).order("full_name").throwOnError();
   expect(roster.data?.map(({ full_name }) => full_name)).toEqual(names);

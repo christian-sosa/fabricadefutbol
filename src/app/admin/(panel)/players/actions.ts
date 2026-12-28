@@ -71,6 +71,11 @@ const injurySchema = photoSchema.extend({
   isInjured: z.enum(["true", "false"], { message: "Seleccioná un estado de lesión válido." })
 });
 
+const archiveSchema = photoSchema.extend({
+  archived: z.enum(["true", "false"]),
+  expectedUpdatedAt: z.string().datetime({ offset: true })
+});
+
 const rowSchema = z.object({
   id: z.string().uuid(),
   expectedUpdatedAt: z.string().datetime({ offset: true, message: "Recargá el plantel antes de guardar." }),
@@ -463,6 +468,45 @@ export async function setPlayerInjuryAction(formData: FormData) {
   }
 }
 
+export async function setPlayerArchivedAction(formData: FormData) {
+  const parsed = archiveSchema.safeParse({
+    organizationId: formData.get("organizationId"),
+    playerId: formData.get("playerId"),
+    archived: formData.get("archived"),
+    expectedUpdatedAt: formData.get("expectedUpdatedAt")
+  });
+  if (!parsed.success) redirect(withMessage("", "Recargá el plantel para verificar los datos del jugador."));
+
+  const { organizationId, playerId, archived, expectedUpdatedAt } = parsed.data;
+  await assertOrganizationAdminAction(organizationId);
+  const key = await getOrganizationQueryKeyById(organizationId);
+  const supabase = await createSupabaseServerClient();
+  const archive = archived === "true";
+  const { data: changed, error } = await supabase.rpc("set_group_player_archived", {
+    p_organization_id: organizationId,
+    p_player_id: playerId,
+    p_archived: archive,
+    p_expected_updated_at: expectedUpdatedAt
+  });
+  if (error || typeof changed !== "boolean") {
+    const errors: Record<string, string> = {
+      PT409: "El jugador está convocado a un partido pendiente. Quitalo de la convocatoria o resolvé el partido antes de archivarlo.",
+      "40001": "La ficha cambió mientras editabas. Recargá el plantel y revisá el jugador.",
+      "42501": "No podés cambiar el archivo de este jugador en el grupo seleccionado.",
+      "23514": "No hay lugar en el plantel. Liberá un lugar antes de reincorporar al jugador."
+    };
+    redirect(withMessage(key, errors[error?.code ?? ""] ?? "No pudimos confirmar el cambio. Recargá el plantel para comprobarlo."));
+  }
+  if (changed) await refreshOrganizationPublicSnapshotSafe(organizationId);
+  for (const path of ["/admin/players", "/admin", "/admin/matches/new", "/groups", "/ranking", "/players", `/players/${playerId}`, "/"]) {
+    revalidatePath(path);
+  }
+  const message = archive
+    ? "Jugador archivado. Conserva sus partidos y estadísticas. Podés recuperarlo en Archivados."
+    : "El jugador volvió al plantel con sus partidos y estadísticas.";
+  redirect(`${withSuccess(key, message)}&view=edit`);
+}
+
 export async function deletePlayerAction(formData: FormData) {
   try {
     const parsed = deleteSchema.safeParse({
@@ -494,7 +538,7 @@ export async function deletePlayerAction(formData: FormData) {
       redirect(withMessage(organizationQueryKey, "No se encontro el jugador seleccionado."));
     }
 
-    const { error: deleteError } = await supabase.rpc("delete_group_player", {
+    const { data: deletion, error: deleteError } = await supabase.rpc("delete_group_player", {
       p_player_id: parsed.data.deletePlayerId,
       p_organization_id: parsed.data.organizationId
     });
@@ -516,7 +560,10 @@ export async function deletePlayerAction(formData: FormData) {
     revalidatePath("/players");
     revalidatePath("/ranking");
     revalidatePath("/");
-    redirect(withSuccess(organizationQueryKey, `Jugador ${playerToDelete.full_name} eliminado.`));
+    const preserved = deletion && typeof deletion === "object" && !Array.isArray(deletion) && deletion.disposition === "archived";
+    redirect(withSuccess(organizationQueryKey, preserved
+      ? `${playerToDelete.full_name} salió del plantel. Se conservaron sus partidos y estadísticas.`
+      : `Jugador ${playerToDelete.full_name} eliminado.`));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     redirect(withMessage(String(formData.get("organizationId") ?? ""), toUserMessage(error, "No se pudo eliminar el jugador.")));

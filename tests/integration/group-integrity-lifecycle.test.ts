@@ -325,6 +325,73 @@ describe.skipIf(!privateSqlAvailable("supabase/generated/schema.app_prod.sql")).
     expect(await rows("select id from APP.players")).toHaveLength(10);
     expect(await rows("select id from APP_PRIVATE.media_cleanup_jobs")).toHaveLength(0);
   });
+  // Una persona sin debut también debe poder volver con el mismo ID. Solo el
+  // grupo habilitado y su administrador pueden cambiar el estado, incluso por API.
+  const archive = (player: number, archived: boolean, org = 10, version?: string) => rows(`select APP.set_group_player_archived(
+    '${id(org)}','${id(player)}',${archived},${version ? `'${version}'::timestamptz` : `(select updated_at from APP.players where id='${id(player)}')`}) as changed`);
+  const enableArchive = async () => sql(`reset role; update APP_PRIVATE.organization_player_limits set player_archive_enabled=true where organization_id='${id(10)}'`);
+
+  it("reserva el archivo al grupo habilitado y bloquea escrituras directas y versiones obsoletas", async () => {
+    await sql(`update APP.organizations set name='Renamed', slug='renamed' where id='${id(10)}';
+      update APP.organizations set name='One', slug='one' where id='${id(11)}';
+      insert into APP.players(id,organization_id,full_name,initial_rank) values
+      ('${id(70)}','${id(10)}','Sin debut',11), ('${id(71)}','${id(11)}','Sin debut',1)`);
+    await login();
+    expect(await rows(`select APP.can_archive_group_players('${id(10)}') enabled`)).toEqual([{ enabled: false }]);
+    await expect(archive(70, true)).rejects.toMatchObject({ code: "42501" });
+    await expect(sql(`update APP.players set active=false where id='${id(70)}'`)).rejects.toMatchObject({ code: "42501" });
+    await enableArchive();
+    await login(2);
+    for (const group of [10,11]) {
+      expect(await rows(`select APP.can_archive_group_players('${id(group)}') enabled`)).toEqual([{ enabled: false }]);
+      await expect(archive(group === 10 ? 70 : 71, true, group)).rejects.toMatchObject({ code: "42501" });
+    }
+    await login();
+    expect(await rows(`select APP.can_archive_group_players('${id(10)}') enabled`)).toEqual([{ enabled: true }]);
+    await expect(archive(71, true)).rejects.toMatchObject({ code: "42501" });
+    const [prior] = await rows(`select updated_at::text as v from APP.players where id='${id(70)}'`);
+    expect(await archive(70, true)).toEqual([{ changed: true }]);
+    // An old tab must not physically delete a newly archived player without history.
+    await sql(`select APP.delete_group_player('${id(70)}','${id(10)}')`);
+    expect(await archive(70, true, 10, String(prior.v))).toEqual([{ changed: false }]);
+    await expect(archive(70, false, 10, String(prior.v))).rejects.toMatchObject({ code: "40001" });
+    await expect(sql(`update APP.players set active=true where id='${id(70)}'`)).rejects.toMatchObject({ code: "42501" });
+    expect(await rows(`select active,full_name from APP.players where id='${id(70)}'`)).toEqual([{ active: false, full_name: "Sin debut" }]);
+    expect(await archive(70, false)).toEqual([{ changed: true }]);
+    expect(await rows(`select id from APP.players where active and full_name='Sin debut' and organization_id='${id(10)}'`)).toEqual([{id:id(70)}]);
+    await sql('reset role; set role anon');
+    await expect(archive(70, true)).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("impide romper una convocatoria y permite editar al resto sin perder los datos históricos del archivado", async () => {
+    await enableArchive();
+    await sql(`update APP.players set is_injured=true, photo_path='${photo}' where id='${id(20)}'`);
+    await login();
+    await expect(archive(20, true)).rejects.toMatchObject({ code: "PT409" });
+    await confirm();
+    await expect(archive(20, true)).rejects.toMatchObject({ code: "PT409" });
+    await sql(`select APP.save_group_match_result('${id(40)}','${id(10)}',1,'{"scoreA":2,"scoreB":1,"mvpParticipantId":"player:${id(20)}"}')`);
+    const data = async () => rows(`select to_jsonb(p)-'updated_at'-'active' as player,
+      (select jsonb_agg(h order by h.id) from APP.rating_history h where h.player_id=p.id) as ledger,
+      (select jsonb_agg(mp) from APP.match_players mp where mp.player_id=p.id) as appearances,
+      (select jsonb_agg(s) from APP.organization_season_player_ratings s where s.player_id=p.id) as seasons,
+      (select mvp_player_id from APP.match_result where match_id='${id(40)}') as mvp
+      from APP.players p where p.id='${id(20)}'`);
+    const original = await data();
+    expect(original[0]).toMatchObject({ player: { photo_path: photo }, mvp: id(20), ledger: expect.any(Array), appearances: expect.any(Array), seasons: expect.any(Array) });
+    const before = await rows(`select id, full_name, skill_level, updated_at::text as expected_updated_at from APP.players order by id`);
+    const save = (input: unknown[]) => db.query(`select ${schema}.save_group_roster($1,$2::jsonb) as changed`, [id(10), JSON.stringify(input)]);
+    await archive(20, true);
+    await expect(save(before)).rejects.toMatchObject({ code: "40001" });
+    const active = before.filter((p) => p.id !== id(20));
+    active[0].full_name = "Renombrado";
+    expect((await save(active)).rows).toEqual([{changed:1}]);
+    expect(await data()).toEqual(original);
+    await archive(20, false);
+    expect(await data()).toEqual(original);
+    await expect(save(active)).rejects.toMatchObject({ code: "40001" });
+  });
+
   it("archives players with history and atomically queues deletion of an unused player's photo", async () => {
     await finish();
     const history = await rows("select * from APP.rating_history order by id");
