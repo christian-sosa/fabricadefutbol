@@ -55,7 +55,14 @@ test("F9: suplentes, puntos y goleadores privados persisten y se pueden corregir
   await page.getByRole("spinbutton", { name: `Goles de ${substituteName}`, exact: true }).fill("1");
   await page.getByRole("spinbutton", { name: "Goles de E2E Suplentes Invitado 10", exact: true }).fill("1");
   await page.screenshot({ path: testInfo.outputPath("result-substitutes-scorers.png"), fullPage: true });
-  await page.getByRole("button", { name: "Guardar resultado y finalizar", exact: true }).click();
+  const [save] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "PATCH" &&
+      new URL(response.url()).pathname === `/api/admin/organizations/${E2E_ORGANIZATION_ID}/matches/${matchId}/result`,
+    { timeout: 30_000 }),
+    page.getByRole("button", { name: "Guardar resultado y finalizar", exact: true }).click()
+  ]);
+  expect(save.ok()).toBe(true);
+  expect(await save.json()).toMatchObject({ success: true, matchId, firstFinished: true });
   await expect(page).toHaveURL((url) => url.pathname === "/admin/matches" && url.searchParams.has("success"));
   expect(await points(page)).toBe(before + 10);
 

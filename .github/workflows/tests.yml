@@ -31,6 +31,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -96,20 +98,12 @@ jobs:
       E2E_BASE_URL: http://127.0.0.1:3001
       APP_URL_DEV: http://127.0.0.1:3001
       NEXT_PUBLIC_APP_URL_DEV: http://127.0.0.1:3001
-      NEXT_PUBLIC_SUPABASE_URL_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL_DEV }}
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY_DEV }}
-      SUPABASE_SERVICE_ROLE_KEY_DEV: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_DEV }}
-      NEXT_PUBLIC_SUPABASE_DB_SCHEMA_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_DB_SCHEMA_DEV }}
-      SUPABASE_PLAYER_PHOTOS_BUCKET_DEV: ${{ secrets.SUPABASE_PLAYER_PHOTOS_BUCKET_DEV }}
-      E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
-      E2E_ADMIN_USER_ID: ${{ secrets.E2E_ADMIN_USER_ID }}
-      E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
-      E2E_ORG_SLUG: ${{ secrets.E2E_ORG_SLUG }}
-      E2E_ORG_NAME: ${{ secrets.E2E_ORG_NAME }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -121,25 +115,47 @@ jobs:
         run: npm ci
 
       - name: Restore and verify this commit's canonical SQL
+        env:
+          NEXT_PUBLIC_SUPABASE_URL_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL_DEV }}
+          SUPABASE_SERVICE_ROLE_KEY_DEV: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_DEV }}
         run: |
           node scripts/restore-ci-sql.mjs
           node scripts/check-private-sql.mjs --canonical-only
 
       - name: Validate mandatory E2E configuration
+        env: &e2e-secrets
+          NEXT_PUBLIC_SUPABASE_URL_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL_DEV }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY_DEV }}
+          SUPABASE_SERVICE_ROLE_KEY_DEV: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_DEV }}
+          NEXT_PUBLIC_SUPABASE_DB_SCHEMA_DEV: ${{ secrets.NEXT_PUBLIC_SUPABASE_DB_SCHEMA_DEV }}
+          SUPABASE_PLAYER_PHOTOS_BUCKET_DEV: ${{ secrets.SUPABASE_PLAYER_PHOTOS_BUCKET_DEV }}
+          E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+          E2E_ADMIN_USER_ID: ${{ secrets.E2E_ADMIN_USER_ID }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          E2E_ORG_SLUG: ${{ secrets.E2E_ORG_SLUG }}
+          E2E_ORG_NAME: ${{ secrets.E2E_ORG_NAME }}
         run: npm run test:e2e:preflight
 
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --only-shell chromium
 
       - name: Build and test desktop and mobile
+        env: *e2e-secrets
         run: npm run test:e2e
 
-      # This repository is public. Traces/HTML may contain the fixture's login or cookies.
+      # Only public views. Login failures, admin pages and traces can include fixture data.
       - name: Upload visual evidence without credentials
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-screenshots
           path: |
-            test-results/**/*.png
+            test-results/**/*-cancha-320px.png
+            test-results/**/*-pitch-320px-*.png
+            test-results/**/public-navigation-320px.png
+            test-results/**/history-320px.png
+            test-results/**/ranking-layout.png
+            test-results/**/ranking-absence-*px.png
+            test-results/**/ranking-lesionado.png
+            test-results/**/group-top-five-320px.png
           if-no-files-found: warn

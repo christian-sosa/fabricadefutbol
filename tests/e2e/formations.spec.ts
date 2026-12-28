@@ -133,7 +133,13 @@ for (const scenario of [
       await page.getByRole("textbox", { name: `Nombre del invitado ${index + 1}`, exact: true }).fill(name);
       await page.getByRole("combobox", { name: `Nivel de ${name}`, exact: true }).selectOption(String(index % 7 + 1));
     }
-    await page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click();
+    // Separate a slow server action from a redirect that never happens. Never resubmit the form.
+    const [creation] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/admin/matches/new", { timeout: 30_000 }),
+      page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click()
+    ]);
+    expect(creation.status()).toBeLessThan(400);
     await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
     const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
     const main = page.getByRole("main");
