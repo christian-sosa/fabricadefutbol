@@ -73,7 +73,8 @@ const injurySchema = photoSchema.extend({
 
 const rowSchema = z.object({
   id: z.string().uuid(),
-  fullName: z.string().min(3, "El nombre debe tener al menos 3 caracteres."),
+  expectedUpdatedAt: z.string().datetime({ offset: true, message: "Recargá el plantel antes de guardar." }),
+  fullName: z.string().trim().min(3, "El nombre debe tener al menos 3 caracteres."),
   skillLevel: z
     .number()
     .int()
@@ -330,6 +331,10 @@ export async function bulkUpdatePlayersAction(formData: FormData) {
     const organizationQueryKey = await getOrganizationQueryKeyById(organizationId);
 
     const playerIds = formData.getAll("playerId").map((value) => String(value));
+    const versions = formData.getAll("expectedUpdatedAt");
+    if (versions.length !== playerIds.length) {
+      redirect(withMessage(organizationQueryKey, "La planilla está desactualizada. Recargá el plantel antes de guardar."));
+    }
     const fullNames = formData.getAll("fullName").map((value) => String(value));
     const skillLevels = formData.getAll("skillLevel").map((value) => Number(value));
     const preferredPositions = formData.getAll("preferredPosition");
@@ -349,6 +354,7 @@ export async function bulkUpdatePlayersAction(formData: FormData) {
     const rows = playerIds.map((id, index) => {
       const parsedRow = rowSchema.safeParse({
         id,
+        expectedUpdatedAt: versions[index],
         fullName: fullNames[index],
         skillLevel: skillLevels[index],
         preferredPosition: includesPositions ? preferredPositions[index] : undefined,
@@ -373,42 +379,28 @@ export async function bulkUpdatePlayersAction(formData: FormData) {
     }
 
     const supabase = await createSupabaseServerClient();
-    const { data: currentPlayers, error: currentPlayersError } = await supabase
-      .from("players")
-      .select("id")
-      .eq("organization_id", organizationId);
-
-    if (currentPlayersError) {
-      redirect(withMessage(organizationQueryKey, currentPlayersError.message));
+    // Keep the exact Postgres timestamps. Date conversion loses microseconds.
+    const { data: changed, error: saveError } = await supabase.rpc("save_group_roster", {
+      p_organization_id: organizationId,
+      p_rows: rows.map((row) => ({
+        id: row.id,
+        expected_updated_at: row.expectedUpdatedAt,
+        full_name: row.fullName,
+        skill_level: normalizeSkillLevel(row.skillLevel),
+        ...(includesPositions ? { preferred_position: row.preferredPosition ?? null, secondary_position: row.secondaryPosition ?? null } : {})
+      }))
+    });
+    if (saveError) {
+      const message = saveError.code === "40001"
+        ? "El plantel cambió mientras editabas. No se guardó ninguna fila. Copiá tus cambios y recargá la planilla para revisar la última versión."
+        : saveError.code === "23505" ? "Hay nombres repetidos. Usá un nombre o apodo distinto para cada jugador."
+        : "No pudimos guardar la planilla. Revisá los datos y volvé a intentar.";
+      redirect(withMessage(organizationQueryKey, message));
     }
-
-    const currentPlayerIds = new Set((currentPlayers ?? []).map((player) => player.id));
-    if (currentPlayerIds.size !== rows.length || rows.some((row) => !currentPlayerIds.has(row.id))) {
-      redirect(
-        withMessage(
-          organizationQueryKey,
-          "La planilla cambio mientras editabas. Recarga la pagina y vuelve a intentar."
-        )
-      );
+    if (changed === null || !Number.isInteger(changed) || changed < 0 || changed > rows.length) {
+      redirect(withMessage(organizationQueryKey, "No pudimos confirmar el guardado. Recargá el plantel y revisá los cambios."));
     }
-
-    for (const row of rows) {
-      const { error: saveError } = await supabase
-        .from("players")
-        .update({
-          full_name: row.fullName,
-          skill_level: normalizeSkillLevel(row.skillLevel),
-          ...(includesPositions ? { preferred_position: row.preferredPosition ?? null, secondary_position: row.secondaryPosition ?? null } : {})
-        })
-        .eq("id", row.id)
-        .eq("organization_id", organizationId);
-
-      if (saveError) {
-        redirect(withMessage(organizationQueryKey, saveError.message));
-      }
-    }
-
-    await refreshOrganizationPublicSnapshotSafe(organizationId);
+    if (changed > 0) await refreshOrganizationPublicSnapshotSafe(organizationId);
     revalidatePath("/admin/players");
     revalidatePath("/players");
     revalidatePath("/ranking");

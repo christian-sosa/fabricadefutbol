@@ -32,6 +32,27 @@ async function currentPoints(page: Page) {
     .sort((a, b) => a.playerId.localeCompare(b.playerId));
 }
 
+async function saveAndCheckRoster(page: Page, preferred: string, secondary: string) {
+  const previous = new URL(page.url()).searchParams.get("refresh");
+  await page.getByRole("button", { name: "Guardar toda la planilla", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.has("success") && url.searchParams.get("refresh") !== previous);
+  await expect(page.getByRole("status").filter({ hasText: "Se guardaron todos los cambios de la planilla." })).toBeVisible();
+  await expect(page.getByText("La planilla está guardada.", { exact: true })).toBeVisible();
+  const editor = page.locator(`[data-roster-player="${E2E_PLAYER_IDS[0]}"]`);
+  await expect(editor.locator('select[name="preferredPosition"]')).toHaveValue(preferred);
+  await expect(editor.locator('select[name="secondaryPosition"]')).toHaveValue(secondary);
+  // Una pestaña nueva comparte la sesión, pero no el borrador local de la planilla.
+  const reader = await page.context().newPage();
+  try {
+    await reader.goto(`/admin/players?org=${ORG_SLUG}&view=edit`);
+    const row = reader.locator(`[data-roster-player="${E2E_PLAYER_IDS[0]}"]`);
+    await expect(row.locator('select[name="preferredPosition"]')).toHaveValue(preferred);
+    await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue(secondary);
+  } finally {
+    await reader.close();
+  }
+}
+
 test("guarda posiciones opcionales en la planilla sin cambiar puntos a 320px", async ({ page }) => {
   await login(page);
   const pointsBefore = await currentPoints(page);
@@ -46,20 +67,13 @@ test("guarda posiciones opcionales en la planilla sin cambiar puntos a 320px", a
   await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue("");
   await row.locator('select[name="preferredPosition"]').selectOption("DEF");
   await row.locator('select[name="secondaryPosition"]').selectOption("MID");
-  await page.getByRole("button", { name: "Guardar toda la planilla", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Se guardaron todos los cambios de la planilla." })).toBeVisible();
-  await page.reload();
-  await expect(row.locator('select[name="preferredPosition"]')).toHaveValue("DEF");
-  await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue("MID");
+  await saveAndCheckRoster(page, "DEF", "MID");
   await expectNoHorizontalOverflow(page);
   expect(await currentPoints(page)).toEqual(pointsBefore);
   await row.locator('select[name="secondaryPosition"]').selectOption("");
   await row.locator('select[name="preferredPosition"]').selectOption("");
-  await page.getByRole("button", { name: "Guardar toda la planilla", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Se guardaron todos los cambios de la planilla." })).toBeVisible();
-  await page.reload();
-  await expect(row.locator('select[name="preferredPosition"]')).toHaveValue("");
-  await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue("");
+  await saveAndCheckRoster(page, "", "");
+  expect(await currentPoints(page)).toEqual(pointsBefore);
 });
 
 async function placeTeamPlayers(region: Locator, teamLabel: string, expectedPlayers: number, automaticallyFilled = false) {

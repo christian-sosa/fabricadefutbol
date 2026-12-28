@@ -186,6 +186,7 @@ export default async function AdminPlayersPage({
                  data-roster-player={player.id}
               >
                 <input form={bulkFormId} name="playerId" type="hidden" value={player.id} />
+                <input form={bulkFormId} name="expectedUpdatedAt" type="hidden" value={player.updated_at} />
                 <div className="min-w-0 space-y-1">
                   <label className="flex h-4 items-center justify-between gap-2 text-xs leading-4 text-slate-300" htmlFor={`player-name-${player.id}`}>
                     Nombre

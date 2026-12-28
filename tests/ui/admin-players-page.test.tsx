@@ -12,8 +12,8 @@ vi.mock("@/app/admin/(panel)/form-actions", () => ({ createPlayerFormAction: moc
 vi.mock("@/components/admin/admin-current-group-card", () => ({ AdminCurrentGroupCard: () => <p>Grupo actual: Los viernes</p> }));
 vi.mock("@/lib/auth/admin", () => ({ requireAdminOrganization: async () => ({ admin: {}, selectedOrganization: { id: "org-1", slug: "viernes", name: "Los viernes" } }), getOrganizationWriteAccess: async () => ({ canWrite: true }) }));
 vi.mock("@/lib/queries/admin", () => ({ getAdminPlayers: async () => [
-  { id: "player-1", full_name: "Ana Pérez", skill_level: 3, photo_path: null, is_injured: false, preferred_position: "DEF", secondary_position: "MID" },
-  { id: "player-2", full_name: "Luz Díaz", skill_level: 4, photo_path: null, is_injured: true }
+  { id: "player-1", full_name: "Ana Pérez", skill_level: 3, photo_path: null, is_injured: false, preferred_position: "DEF", secondary_position: "MID", updated_at: "2026-01-01T01:02:03.123456+00:00" },
+  { id: "player-2", full_name: "Luz Díaz", skill_level: 4, photo_path: null, is_injured: true, updated_at: "2026-01-01T01:02:03.123457+00:00" }
 ] }));
 let queryClient: QueryClient;
 beforeEach(() => {
@@ -233,6 +233,7 @@ describe("planilla de jugadores", () => {
     await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
     const submitted = mocks.update.mock.calls[0][0] as FormData;
     expect(submitted.getAll("playerId")).toEqual(["player-1", "player-2"]);
+    expect(submitted.getAll("expectedUpdatedAt")).toEqual(["2026-01-01T01:02:03.123456+00:00", "2026-01-01T01:02:03.123457+00:00"]);
     expect(submitted.getAll("fullName")).toEqual(["Ana nueva", "Luz Díaz"]);
     expect(submitted.getAll("skillLevel")).toEqual(["6", "4"]);
     expect(submitted.getAll("preferredPosition")).toEqual(["GK", ""]);
@@ -270,6 +271,9 @@ describe("planilla de jugadores", () => {
     const user = userEvent.setup();
     const view = render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "edit" }) }));
     const name = screen.getByRole("textbox", { name: "Nombre de Ana Pérez" });
+    await user.type(name, " ");
+    expect(screen.getByText("La planilla está guardada.")).toBeVisible();
+    expect(window.sessionStorage.getItem("fdf:players-draft:v1:org-1")).toBeNull();
     await user.clear(name);
     await user.type(name, "Ana nueva");
     expect(screen.getByText("1 jugador con cambios sin guardar.")).toBeVisible();

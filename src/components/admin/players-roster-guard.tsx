@@ -63,7 +63,7 @@ export function PlayersRosterGuard({ children, formId, organizationId, players }
       const originalSecondaryPosition = player.secondary_position ?? "";
       const currentPreferredPosition = preferredPosition?.value ?? originalPreferredPosition;
       const currentSecondaryPosition = secondaryPosition?.value ?? originalSecondaryPosition;
-      if (name.value === player.full_name && level.value === String(player.skill_level) && currentPreferredPosition === originalPreferredPosition && currentSecondaryPosition === originalSecondaryPosition) continue;
+      if (name.value.trim() === player.full_name.trim() && level.value === String(player.skill_level) && currentPreferredPosition === originalPreferredPosition && currentSecondaryPosition === originalSecondaryPosition) continue;
       draft[player.id] = {
         name: name.value, level: level.value, preferredPosition: currentPreferredPosition, secondaryPosition: currentSecondaryPosition,
         originalName: player.full_name, originalLevel: String(player.skill_level), originalPreferredPosition, originalSecondaryPosition

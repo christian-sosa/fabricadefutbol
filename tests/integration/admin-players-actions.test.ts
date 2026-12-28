@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createSupabaseServerClientMock, redirectMock, revalidatePathMock } = vi.hoisted(() => ({
@@ -87,6 +88,7 @@ describe("admin players actions", () => {
     form.set("organizationId", organizationId);
     for (const row of rows) {
       form.append("playerId", row.id);
+      form.append("expectedUpdatedAt", "2026-12-01T03:04:05.123456+00:00");
       form.append("fullName", "Nombre actualizado");
       form.append("skillLevel", "6");
       if (row.preferredPosition !== undefined) form.append("preferredPosition", row.preferredPosition);
@@ -309,46 +311,58 @@ describe("admin players actions", () => {
     expect(error).not.toMatch(/otro admin/i);
     expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
   });
-  it("permite guardar la planilla sin editar rendimiento", async () => {
-    const organizationId = "00000000-0000-4000-8000-000000000001";
-    const playerId = "00000000-0000-4000-8000-000000000002";
-    const fake = createFakeSupabase({
-      players: [
-        {
-          id: playerId,
-          organization_id: organizationId,
-          full_name: "Juan Perez",
-          initial_rank: 1,
-          skill_level: 3,
-          preferred_position: "DEF",
-          secondary_position: "MID",
-          current_rating: 1175,
-          created_at: "2026-04-01T00:00:00.000Z"
-        }
-      ]
+  it("una edición vencida conserva los datos actuales y no anuncia éxito ni invalida vistas", async () => {
+    const fake = createFakeSupabase({ players: [
+      { id: playerId, organization_id: organizationId, full_name: "Cambio reciente", skill_level: 3,
+        updated_at: "2026-12-01T03:04:05.123457+00:00" }
+    ] });
+    const conflict = vi.fn().mockResolvedValue({ data: null, error: { code: "40001", message: "stale" } });
+    createSupabaseServerClientMock.mockResolvedValue({ ...fake.client, rpc: conflict });
+    const submitted = rosterForm([{ id: playerId }]);
+    await expect(bulkUpdatePlayersAction(submitted)).rejects.toMatchObject({
+      digest: expect.stringContaining(encodeURIComponent("El plantel cambió"))
     });
-    createSupabaseServerClientMock.mockResolvedValue(fake.client);
+    expect(fake.table("players")[0]).toMatchObject({ full_name: "Cambio reciente", skill_level: 3 });
+    expect(conflict).toHaveBeenCalledOnce();
+    expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
+    expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
 
-    const formData = new FormData();
-    formData.set("organizationId", organizationId);
-    formData.append("playerId", playerId);
-    formData.append("fullName", "Juan Perez actualizado");
-    formData.append("skillLevel", "7");
-    formData.set("from", "list");
-    formData.set("modality", "5v5");
+  function captureRosterRequest(response: () => Response) {
+    const requests: Array<{ path: string; method?: string; body: unknown }> = [];
+    createSupabaseServerClientMock.mockResolvedValue(createClient("https://fixture.supabase.co", "test-public-key", {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { fetch: async (url, init) => {
+        requests.push({ path: new URL(String(url)).pathname, method: init?.method, body: JSON.parse(String(init?.body)) });
+        return response();
+      } }
+    }));
+    return requests;
+  }
 
-    await expect(bulkUpdatePlayersAction(formData)).rejects.toMatchObject({
+  it("permite guardar la planilla sin editar rendimiento ni borrar posiciones omitidas", async () => {
+    const requests = captureRosterRequest(() => Response.json(1));
+    const form = rosterForm([{ id: playerId }]);
+    form.set("fullName", "Juan Perez actualizado");
+    form.set("skillLevel", "7");
+    form.set("from", "list");
+    form.set("modality", "5v5");
+    await expect(bulkUpdatePlayersAction(form)).rejects.toMatchObject({
       digest: expect.stringMatching(/\/admin\/players\?org=la-banda&success=.*&from=list&modality=5v5/)
     });
-
-    expect(fake.find("players", (row) => row.id === playerId)).toMatchObject({
-      full_name: "Juan Perez actualizado",
-      skill_level: 7,
-      preferred_position: "DEF",
-      secondary_position: "MID",
-      current_rating: 1175
-    });
+    expect(requests).toEqual([{ path: "/rest/v1/rpc/save_group_roster", method: "POST", body: {
+      p_organization_id: organizationId,
+      p_rows: [{ id: playerId, full_name: "Juan Perez actualizado", skill_level: 7, expected_updated_at: "2026-12-01T03:04:05.123456+00:00" }]
+    } }]);
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/players");
+    expect(refreshOrganizationPublicSnapshotSafe).toHaveBeenCalledWith(organizationId);
+  });
+
+  it("pide recargar una planilla sin versión antes de escribir", async () => {
+    const form = rosterForm([{ id: playerId }]);
+    form.delete("expectedUpdatedAt");
+    await expect(bulkUpdatePlayersAction(form)).rejects.toMatchObject({ digest: expect.stringContaining("desactualizada") });
+    expect(createSupabaseServerClientMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -377,47 +391,45 @@ describe("admin players actions", () => {
     expect(createSupabaseServerClientMock).not.toHaveBeenCalled();
   });
 
-  it("guarda y quita posiciones en toda la planilla conservando puntos, lesión, foto y otros grupos", async () => {
-    const fake = createFakeSupabase({ players: [
-      { id: playerId, organization_id: organizationId, full_name: "Ana Pérez", skill_level: 3, current_rating: 1175, preferred_position: null, secondary_position: null, is_injured: true, photo_path: "ana.webp" },
-      { id: otherPlayerId, organization_id: organizationId, full_name: "Luz Díaz", skill_level: 4, current_rating: 1120, preferred_position: "FWD", secondary_position: "MID" },
-      { id: "other-group-player", organization_id: otherOrganizationId, full_name: "Otro grupo", skill_level: 2, preferred_position: "DEF", secondary_position: "GK" }
-    ] });
-    createSupabaseServerClientMock.mockResolvedValue(fake.client);
-    await expect(bulkUpdatePlayersAction(rosterForm([
+  it("envía posiciones y borrados en una única escritura con la versión de cada fila", async () => {
+    const requests = captureRosterRequest(() => Response.json(2));
+    const form = rosterForm([
       { id: playerId, preferredPosition: "DEF", secondaryPosition: "MID" },
       { id: otherPlayerId, preferredPosition: "", secondaryPosition: "" }
-    ]))).rejects.toMatchObject({ digest: expect.stringContaining("success=") });
-    expect(fake.find("players", (row) => row.id === playerId)).toMatchObject({
-      full_name: "Nombre actualizado", skill_level: 6, current_rating: 1175,
-      preferred_position: "DEF", secondary_position: "MID", is_injured: true, photo_path: "ana.webp"
-    });
-    expect(fake.find("players", (row) => row.id === otherPlayerId)).toMatchObject({ current_rating: 1120, preferred_position: null, secondary_position: null });
-    expect(fake.find("players", (row) => row.id === "other-group-player")).toMatchObject({ full_name: "Otro grupo", skill_level: 2, preferred_position: "DEF", secondary_position: "GK" });
+    ]);
+    const second = "2026-12-01T03:04:05.123457+00:00";
+    form.delete("expectedUpdatedAt");
+    form.append("expectedUpdatedAt", "2026-12-01T03:04:05.123456+00:00");
+    form.append("expectedUpdatedAt", second);
+    form.delete("fullName");
+    form.append("fullName", "Ana Pérez");
+    form.append("fullName", "Luz Díaz");
+    await expect(bulkUpdatePlayersAction(form)).rejects.toMatchObject({ digest: expect.stringContaining("success=") });
+    expect(requests).toEqual([{ path: "/rest/v1/rpc/save_group_roster", method: "POST", body: {
+      p_organization_id: organizationId, p_rows: [
+        { id: playerId, full_name: "Ana Pérez", skill_level: 6, preferred_position: "DEF", secondary_position: "MID", expected_updated_at: "2026-12-01T03:04:05.123456+00:00" },
+        { id: otherPlayerId, full_name: "Luz Díaz", skill_level: 6, preferred_position: null, secondary_position: null, expected_updated_at: second }
+      ]
+    } }]);
   });
 
   it.each([
     ["MID", "MID"], ["", "FWD"], ["invalid", ""], ["DEF", "invalid"], ["DEF", undefined], [undefined, "MID"]
   ])("valida todas las posiciones y columnas antes de modificar una fila (%s / %s)", async (preferred, secondary) => {
-    const fake = createFakeSupabase({ players: [
-      { id: playerId, organization_id: organizationId, full_name: "Ana Pérez", skill_level: 3, preferred_position: "DEF", secondary_position: "GK" },
-      { id: otherPlayerId, organization_id: organizationId, full_name: "Luz Díaz", skill_level: 4, preferred_position: "MID", secondary_position: null }
-    ] });
-    createSupabaseServerClientMock.mockResolvedValue(fake.client);
     await expect(bulkUpdatePlayersAction(rosterForm([
       { id: playerId, preferredPosition: "FWD", secondaryPosition: "DEF" },
       { id: otherPlayerId, preferredPosition: preferred, secondaryPosition: secondary }
     ]))).rejects.toMatchObject({ digest: expect.stringContaining("error=") });
-    expect(fake.find("players", (row) => row.id === playerId)).toMatchObject({ full_name: "Ana Pérez", skill_level: 3, preferred_position: "DEF", secondary_position: "GK" });
-    expect(fake.find("players", (row) => row.id === otherPlayerId)).toMatchObject({ full_name: "Luz Díaz", preferred_position: "MID", secondary_position: null });
+    expect(createSupabaseServerClientMock).not.toHaveBeenCalled();
     expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
   });
 
-  it("rechaza una planilla de otro grupo antes de tocar posiciones", async () => {
-    const fake = createFakeSupabase({ players: [{ id: playerId, organization_id: otherOrganizationId, full_name: "Ana Pérez", preferred_position: "DEF", secondary_position: "MID" }] });
-    createSupabaseServerClientMock.mockResolvedValue(fake.client);
-    await expect(bulkUpdatePlayersAction(rosterForm([{ id: playerId, preferredPosition: "GK", secondaryPosition: "FWD" }]))).rejects.toMatchObject({ digest: expect.stringContaining("error=") });
-    expect(fake.find("players", (row) => row.id === playerId)).toMatchObject({ full_name: "Ana Pérez", preferred_position: "DEF", secondary_position: "MID" });
+  it("rechaza la planilla ante un conflicto del servidor sin filtrar el error privado", async () => {
+    const requests = captureRosterRequest(() => Response.json({ code: "23505", message: "private table constraint" }, { status: 409 }));
+    await expect(bulkUpdatePlayersAction(rosterForm([{ id: playerId, preferredPosition: "GK", secondaryPosition: "FWD" }])))
+      .rejects.toMatchObject({ digest: expect.stringContaining(encodeURIComponent("Hay nombres repetidos")) });
+    expect(requests).toHaveLength(1);
     expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
+    expect(revalidatePathMock).not.toHaveBeenCalled();
   });
 });
