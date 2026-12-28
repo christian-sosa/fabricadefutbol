@@ -12,8 +12,8 @@ vi.mock("@/app/admin/(panel)/form-actions", () => ({ createPlayerFormAction: moc
 vi.mock("@/components/admin/admin-current-group-card", () => ({ AdminCurrentGroupCard: () => <p>Grupo actual: Los viernes</p> }));
 vi.mock("@/lib/auth/admin", () => ({ requireAdminOrganization: async () => ({ admin: {}, selectedOrganization: { id: "org-1", slug: "viernes", name: "Los viernes" } }), getOrganizationWriteAccess: async () => ({ canWrite: true }) }));
 vi.mock("@/lib/queries/admin", () => ({ getAdminPlayers: async () => [
-  { id: "player-1", full_name: "Ana Pérez", skill_level: 3, photo_path: null, is_injured: false, preferred_position: "DEF", secondary_position: "MID" },
-  { id: "player-2", full_name: "Luz Díaz", skill_level: 4, photo_path: null, is_injured: true }
+  { id: "player-1", full_name: "Ana Pérez", skill_level: 3, photo_path: null, is_injured: false, preferred_position: "DEF", secondary_position: "MID", updated_at: "2026-01-01T01:02:03.123456+00:00" },
+  { id: "player-2", full_name: "Luz Díaz", skill_level: 4, photo_path: null, is_injured: true, updated_at: "2026-01-01T01:02:03.123457+00:00" }
 ] }));
 let queryClient: QueryClient;
 beforeEach(() => {
@@ -61,6 +61,46 @@ describe("planilla de jugadores", () => {
     expect(screen.queryByRole("button", { name: "Guardar toda la planilla" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Editar planilla" })).toHaveAttribute("href", "/admin/players?view=edit&org=viernes");
     expect(screen.getByRole("combobox", { name: "Nivel de habilidad" })).toHaveValue("5");
+  });
+
+  it("anticipa altas, repetidos y jugadores existentes sin modificar la lista pegada", async () => {
+    const user = userEvent.setup();
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "new" }) }));
+    const list = screen.getByRole("textbox", { name: "Nombres de jugadores, uno por línea" });
+    const submit = screen.getByRole("button", { name: "Cargar lista de jugadores" });
+    await user.click(list);
+    const names = "1. Nico López\n2) ANA PÉREZ\n\nnico lópez\n4- Sofía Ruiz";
+    await user.paste(names);
+    const preview = screen.getByRole("status", { name: "Vista previa de la lista" });
+    expect(preview).toHaveTextContent("2 jugadores nuevos");
+    expect(preview).toHaveTextContent("1 repetido");
+    expect(preview).toHaveTextContent("1 ya registrado");
+    expect(list).toHaveValue(names);
+    expect(submit).toBeEnabled();
+    await user.type(list, "{enter}X");
+    expect(list).toHaveAccessibleDescription(/línea 6/i);
+    expect(submit).toBeDisabled();
+    await user.type(list, "avi");
+    expect(preview).toHaveTextContent("3 jugadores nuevos");
+    expect(submit).toBeEnabled();
+    await user.clear(list);
+    await user.paste("ANA PÉREZ");
+    expect(preview).toHaveTextContent("ya están en el grupo");
+    expect(submit).toBeDisabled();
+    await user.type(list, "{enter}Dani");
+    expect(preview).toHaveTextContent("1 jugador nuevo");
+    expect(submit).toBeEnabled();
+  });
+
+  it("permite ajustar los niveles sin perder la modalidad elegida después del alta", async () => {
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({
+      from: "list", view: "edit", success: "2 jugadores cargados.", modality: "5v5"
+    }) }));
+    expect(screen.getByRole("link", { name: "Armar partido" })).toHaveAttribute("href", "/admin/matches/new?modality=5v5&org=viernes");
+    const form = screen.getByRole("button", { name: "Guardar toda la planilla" }).closest("form")!;
+    const data = new FormData(form);
+    expect(data.get("modality")).toBe("5v5");
+    expect(data.get("from")).toBe("list");
   });
 
   it("refresca rankings recientes del grupo, incluida otra temporada, antes de terminar el guardado", async () => {
@@ -193,6 +233,7 @@ describe("planilla de jugadores", () => {
     await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce());
     const submitted = mocks.update.mock.calls[0][0] as FormData;
     expect(submitted.getAll("playerId")).toEqual(["player-1", "player-2"]);
+    expect(submitted.getAll("expectedUpdatedAt")).toEqual(["2026-01-01T01:02:03.123456+00:00", "2026-01-01T01:02:03.123457+00:00"]);
     expect(submitted.getAll("fullName")).toEqual(["Ana nueva", "Luz Díaz"]);
     expect(submitted.getAll("skillLevel")).toEqual(["6", "4"]);
     expect(submitted.getAll("preferredPosition")).toEqual(["GK", ""]);
@@ -230,6 +271,9 @@ describe("planilla de jugadores", () => {
     const user = userEvent.setup();
     const view = render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "edit" }) }));
     const name = screen.getByRole("textbox", { name: "Nombre de Ana Pérez" });
+    await user.type(name, " ");
+    expect(screen.getByText("La planilla está guardada.")).toBeVisible();
+    expect(window.sessionStorage.getItem("fdf:players-draft:v1:org-1")).toBeNull();
     await user.clear(name);
     await user.type(name, "Ana nueva");
     expect(screen.getByText("1 jugador con cambios sin guardar.")).toBeVisible();

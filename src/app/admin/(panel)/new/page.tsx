@@ -5,8 +5,8 @@ import { createOrganizationFormAction } from "@/app/admin/(panel)/form-actions";
 import { ActionForm } from "@/components/ui/action-form";
 import { TrackedButton } from "@/components/analytics/tracked-button";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Card, CardDescription } from "@/components/ui/card";
+import { GroupNameField } from "@/components/admin/group-name-field";
 import {
   getAdminOrganizationContext,
   getAdminOrganizationCreationAccess
@@ -28,29 +28,25 @@ export default async function NewOrganizationPage({
 
   return (
     <div className="space-y-4">
-      <Card>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <Card className="rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle>Nuevo grupo</CardTitle>
-            <CardDescription className="mt-2">
-              Crea un espacio separado para otros jugadores, partidos, rendimiento e historial.
-            </CardDescription>
+            <h1 className="text-2xl font-black tracking-tight text-white">
+              {organizations.length ? "Nuevo grupo" : "Creá tu primer grupo"}
+            </h1>
           </div>
           <Link
-            className="inline-flex items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:border-emerald-400/60 hover:text-emerald-300"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 underline underline-offset-4"
             href={withOrgQuery("/admin", selectedOrganization?.slug)}
           >
             Volver
           </Link>
         </div>
-      </Card>
-
-      <Card className="p-5 sm:p-6">
-        <CardTitle>Datos del grupo</CardTitle>
-        <CardDescription className="mt-2">
-          Creá tu grupo gratis y empezá a cargar jugadores, partidos e historial. Si administrás más de un grupo,
-          escribinos y lo habilitamos.
-        </CardDescription>
+        {creationAccess.canCreateOrganization ? (
+          <CardDescription className="mt-2 max-w-xl text-slate-300">
+            Creá el grupo gratis y después pegá la lista de WhatsApp. Los jugadores no necesitan registrarse.
+          </CardDescription>
+        ) : null}
 
         {!creationAccess.canCreateOrganization && organizations.length > 1 ? (
           <div className="mt-4">
@@ -65,11 +61,12 @@ export default async function NewOrganizationPage({
 
         <ActionForm
           action={createOrganizationFormAction}
-          className="mt-4 flex flex-col gap-3 md:flex-row"
+          className="mt-5 max-w-xl space-y-4"
         >
           <input name="organizationId" type="hidden" value={organizationId} />
-          <Input aria-label="Nombre del nuevo grupo" name="name" placeholder="Nombre del grupo" required />
+          <GroupNameField disabled={!creationAccess.canCreateOrganization} label="Nombre del nuevo grupo" />
           <TrackedButton
+            className="w-full sm:w-auto"
             disabled={!creationAccess.canCreateOrganization}
             eventName={GROWTH_EVENTS.ctaClicked}
             eventProperties={{
@@ -90,7 +87,7 @@ export default async function NewOrganizationPage({
           </p><Link className="mt-3 inline-block text-sm font-semibold text-emerald-300 underline" href="/feedback?intent=multiple_groups">Solicitar otro grupo</Link></div>
         ) : null}
         {resolvedSearchParams.error ? (
-          <p className="mt-3 text-sm font-semibold text-danger">{resolvedSearchParams.error}</p>
+          <p className="mt-3 text-sm font-semibold text-amber-200" role="alert">{resolvedSearchParams.error}</p>
         ) : null}
       </Card>
     </div>

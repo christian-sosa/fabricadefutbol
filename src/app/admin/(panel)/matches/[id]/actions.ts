@@ -13,7 +13,7 @@ import {
   saveConfirmedMatchLineup,
   saveMatchResult
 } from "@/lib/domain/match-workflow";
-import { parseGuestSkillLevelValue } from "@/lib/domain/skill-level";
+import { formResultLineup, formResultVersion } from "@/lib/domain/match-result";
 import { matchScorersSchema } from "@/lib/domain/match-scorers";
 import { matchDateAndTimeToIso, matchIsoToDateInput } from "@/lib/match-datetime";
 import { isNextRedirectError } from "@/lib/next-redirect";
@@ -29,7 +29,7 @@ const confirmSchema = z.object({
 });
 
 const resultSchema = z.object({
-  expectedVersion: z.coerce.number().int().nonnegative(),
+  expectedVersion: formResultVersion,
   scoreA: z.coerce.number().int().nonnegative(),
   scoreB: z.coerce.number().int().nonnegative(),
   notes: z.string().optional(),
@@ -43,72 +43,7 @@ const lineupAdjustmentPayloadSchema = z.object({
   lineupPayload: z.string().min(1, "La formacion final enviada es invalida.")
 });
 
-const guestSkillLevelSchema = z.coerce
-  .number()
-  .refine(
-    (value) => parseGuestSkillLevelValue(value) !== null,
-    "Selecciona un nivel equivalente valido para cada invitado."
-  );
-
-const lineupSchema = z.object({
-  assignments: z
-    .array(
-      z.object({
-        participantId: z.string().min(1),
-        team: z.enum(["A", "B", "OUT"])
-      })
-    )
-    .min(1),
-  newGuests: z
-    .array(
-      z.object({
-        clientId: z.string().optional(),
-        name: z.string().trim().min(1),
-        rating: guestSkillLevelSchema,
-        team: z.enum(["A", "B"])
-      })
-    )
-    .optional(),
-  newPlayers: z
-    .array(
-      z.object({
-        playerId: z.string().uuid(),
-        team: z.enum(["A", "B"])
-      })
-    )
-    .optional(),
-  absencePenaltyParticipantIds: z.array(z.string().min(1)).optional(),
-  handicapTeam: z.union([z.enum(["A", "B"]), z.null()]).optional()
-});
-
-const lineupAdjustmentSchema = z.object({
-  assignments: z
-    .array(
-      z.object({
-        participantId: z.string().min(1),
-        team: z.enum(["A", "B", "OUT"])
-      })
-    )
-    .min(1),
-  newPlayers: z
-    .array(
-      z.object({
-        playerId: z.string().uuid(),
-        team: z.enum(["A", "B"])
-      })
-    )
-    .optional(),
-  newGuests: z
-    .array(
-      z.object({
-        clientId: z.string().optional(),
-        name: z.string().trim().min(1),
-        rating: guestSkillLevelSchema,
-        team: z.enum(["A", "B"])
-      })
-    )
-    .optional()
-});
+const lineupAdjustmentSchema = formResultLineup.pick({ assignments: true, newPlayers: true, newGuests: true });
 
 const updateMatchSchema = z.object({
   scheduledDate: z.string().optional(),
@@ -222,7 +157,7 @@ export async function saveResultAction(matchId: string, organizationId: string, 
       redirect(buildPath(matchId, organizationQueryKey, parsed.error.issues[0]?.message ?? "Resultado invalido."));
     }
 
-    let parsedLineup: z.infer<typeof lineupSchema> | undefined;
+    let parsedLineup: z.infer<typeof formResultLineup> | undefined;
     if (parsed.data.lineupPayload) {
       let rawPayload: unknown;
       try {
@@ -231,7 +166,7 @@ export async function saveResultAction(matchId: string, organizationId: string, 
         redirect(buildPath(matchId, organizationQueryKey, "La formacion final enviada es invalida."));
       }
 
-      const parsedPayload = lineupSchema.safeParse(rawPayload);
+      const parsedPayload = formResultLineup.safeParse(rawPayload);
       if (!parsedPayload.success) {
         redirect(
           buildPath(

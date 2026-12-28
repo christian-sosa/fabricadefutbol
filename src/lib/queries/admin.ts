@@ -1,5 +1,6 @@
 import { calculateReferralFunnel } from "@/lib/analytics/referral-funnel";
 import { calculateGroupActivation } from "@/lib/analytics/group-activation";
+import { getCurrentMatchDateTimeIso } from "@/lib/match-datetime";
 import { readAllRows } from "@/lib/queries/read-all-rows";
 import { readRowsByIds } from "@/lib/supabase/pagination";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -32,24 +33,29 @@ function isGuestSchemaMissing(error: { message: string } | null) {
 
 export async function getAdminDashboardData(organizationId: string) {
   const supabase = await createSupabaseServerClient();
+  const now = getCurrentMatchDateTimeIso();
+  // Cada acción necesita su propia fecha, aunque no aparezca entre los últimos
+  // partidos. PostgREST cuenta todas las filas filtradas antes de aplicar limit.
+  const firstMatch = (status: "draft" | "confirmed", ascending = true) =>
+    supabase.from("matches")
+      .select("id, scheduled_at, modality, status", { count: "exact" })
+      .eq("organization_id", organizationId)
+      .eq("status", status)
+      .order("scheduled_at", { ascending })
+      .order("id", { ascending })
+      .limit(1);
 
   const [
-    { count: draftsCount, error: draftsError },
-    { count: confirmedCount, error: confirmedError },
+    drafts,
+    pending,
+    upcoming,
     { count: finishedCount, error: finishedError },
     { count: playersCount, error: playersError },
     { data: latestMatches, error: latestMatchesError }
   ] = await Promise.all([
-    supabase
-      .from("matches")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("status", "draft"),
-    supabase
-      .from("matches")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("status", "confirmed"),
+    firstMatch("draft", false),
+    firstMatch("confirmed").lte("scheduled_at", now),
+    firstMatch("confirmed").gt("scheduled_at", now),
     supabase
       .from("matches")
       .select("id", { count: "exact", head: true })
@@ -66,18 +72,23 @@ export async function getAdminDashboardData(organizationId: string) {
       .eq("organization_id", organizationId)
       .order("scheduled_at", { ascending: false })
       .order("id", { ascending: false })
-      .limit(8)
+      .limit(4)
   ]);
 
-  if (draftsError) throw new Error(draftsError.message);
-  if (confirmedError) throw new Error(confirmedError.message);
+  if (drafts.error) throw new Error(drafts.error.message);
+  if (pending.error) throw new Error(pending.error.message);
+  if (upcoming.error) throw new Error(upcoming.error.message);
   if (finishedError) throw new Error(finishedError.message);
   if (playersError) throw new Error(playersError.message);
   if (latestMatchesError) throw new Error(latestMatchesError.message);
 
   return {
-    draftsCount: draftsCount ?? 0,
-    confirmedCount: confirmedCount ?? 0,
+    draftMatch: drafts.data[0] ?? null,
+    pendingResult: pending.data[0] ?? null,
+    nextMatch: upcoming.data[0] ?? null,
+    draftsCount: drafts.count ?? 0,
+    pendingResultsCount: pending.count ?? 0,
+    confirmedCount: (pending.count ?? 0) + (upcoming.count ?? 0),
     finishedCount: finishedCount ?? 0,
     playersCount: playersCount ?? 0,
     latestMatches: latestMatches ?? []

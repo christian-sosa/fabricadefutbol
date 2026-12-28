@@ -3,6 +3,7 @@ import { buildGroupActivityValueState } from "@/lib/group-activity-value";
 
 type GroupActivityValueCardProps = {
   finishedCount: number;
+  pendingResultsCount: number;
   playersCount: number;
   seasonLabel?: string;
   seasonRange?: string;
@@ -11,6 +12,7 @@ type GroupActivityValueCardProps = {
 
 export function GroupActivityValueCard({
   finishedCount,
+  pendingResultsCount,
   playersCount,
   seasonLabel,
   seasonRange,
@@ -18,6 +20,7 @@ export function GroupActivityValueCard({
 }: GroupActivityValueCardProps) {
   const state = buildGroupActivityValueState({
     finishedCount,
+    pendingResultsCount,
     playersCount,
     totalMatches
   });

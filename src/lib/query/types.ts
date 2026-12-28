@@ -43,36 +43,7 @@ export type OrganizationMatchesResponse = {
   };
 };
 
-export type UpdateMatchResultPayload = {
-  expectedVersion?: number;
-  scoreA: number;
-  scoreB: number;
-  notes?: string;
-  mvpParticipantId?: string | null;
-  lineup?: {
-    assignments: Array<{
-      participantId: string;
-      team: "A" | "B" | "OUT";
-    }>;
-    absencePenaltyParticipantIds?: string[];
-    newGuests?: Array<{
-      clientId?: string;
-      name: string;
-      rating: number;
-      team: "A" | "B";
-    }>;
-    newPlayers?: Array<{
-      playerId: string;
-      team: "A" | "B";
-    }>;
-    handicapTeam?: "A" | "B" | null;
-  };
-};
-
-export type UpdateMatchResultResponse = {
-  firstFinished?: boolean;
-  resultVersion?: number;
-  success: true;
-  organizationId: string;
-  matchId: string;
-};
+export type {
+  MatchResultInput as UpdateMatchResultPayload,
+  MatchResultResponse as UpdateMatchResultResponse
+} from "@/lib/domain/match-result";

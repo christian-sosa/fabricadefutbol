@@ -50,6 +50,28 @@ describe.skipIf(!privateSqlAvailable("supabase/generated/schema.app_prod.sql")).
   const confirm = async () => { await login(); await sql(`select APP.confirm_group_match_option('${id(40)}','${id(10)}','${id(50)}')`); };
   const finish = async () => { await confirm(); await sql(`select APP.save_group_match_result('${id(40)}','${id(10)}',1,'{"scoreA":2,"scoreB":1}')`); };
 
+  it("guarda la planilla completa con RLS sin alterar lesiones, fotos, puntos ni otro grupo", async () => {
+    await sql(`update APP.players set current_rating=1175, is_injured=true, photo_path='${photo}' where id='${id(20)}';
+      update APP.players set preferred_position='FWD',secondary_position='MID' where id='${id(21)}';
+      insert into APP.players(id,organization_id,full_name,initial_rank) values('${id(31)}','${id(11)}','Otro grupo',1);`);
+    const input = await rows(`select id, full_name, skill_level, preferred_position, secondary_position,
+      updated_at::text as expected_updated_at from APP.players where organization_id='${id(10)}' order by id`);
+    Object.assign(input[0], { full_name: "Ana Pérez", skill_level: 6, preferred_position: "DEF", secondary_position: "MID", current_rating: 0, is_injured: false, photo_path: null });
+    Object.assign(input[1], { preferred_position: null, secondary_position: null });
+    const save = () => db.query(`select ${schema}.save_group_roster($1,$2::jsonb) as changed`, [id(10), JSON.stringify(input)]);
+    await login(2);
+    await expect(save()).rejects.toMatchObject({ code: "42501" });
+    await login();
+    expect((await save()).rows).toEqual([{ changed: 2 }]);
+    expect(await rows(`select full_name,skill_level,current_rating::integer,is_injured,photo_path,preferred_position,secondary_position
+      from APP.players where id='${id(20)}'`)).toEqual([{ full_name: "Ana Pérez", skill_level: 6, current_rating: 1175,
+      is_injured: true, photo_path: photo, preferred_position: "DEF", secondary_position: "MID" }]);
+    expect(await rows(`select preferred_position,secondary_position from APP.players where id='${id(21)}'`))
+      .toEqual([{ preferred_position: null, secondary_position: null }]);
+    await login(2);
+    expect(await rows(`select full_name from APP.players where id='${id(31)}'`)).toEqual([{ full_name: "Otro grupo" }]);
+  });
+
   it("keeps scorer history private to group admins and writes it only through the atomic result RPC", async () => {
     await sql(`update APP.matches set modality='9v9';
       insert into APP.players(id,organization_id,full_name,initial_rank) values ${Array.from({length:8},(_,n)=>`('${id(30+n)}','${id(10)}','Extra ${n}',${n+11})`).join(",")};
@@ -348,6 +370,8 @@ describe.skipIf(!privateSqlAvailable("supabase/generated/schema.app_prod.sql")).
     await sql(`update APP.players set photo_path='${photo}' where id='${id(20)}'; update APP.players set photo_path='${secondPhoto}' where id='${id(21)}'`);
     const cutoff = ((await rows("select max(greatest(created_at,updated_at,photo_updated_at))::text cutoff from APP.players"))[0].cutoff as string);
     await sql("set role service_role");
+    expect(await rows(`select APP.retire_group_player_photo('${id(20)}','${id(10)}','${photo}',
+      '${cutoff}'::timestamptz - interval '1 microsecond') retired`)).toEqual([{ retired: false }]);
     for (const [player, path] of [[20, photo], [21, secondPhoto]] as const) {
       expect((await rows(`select APP.retire_group_player_photo('${id(player)}','${id(10)}','${path}','${cutoff}') retired`))[0]).toEqual({ retired: true });
     }

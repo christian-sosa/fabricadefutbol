@@ -71,6 +71,92 @@ async function holdGroup(controller, group) {
   assert.equal(held.rowCount, 1, "La carrera debe retener el lock del grupo sintetico.");
 }
 
+async function saveRosterWhileWaiting(controller, worker, pids) {
+  const readRoster = async () => (await privateQuery(controller, `
+    select id, full_name, skill_level, preferred_position, secondary_position, updated_at::text as expected_updated_at
+    from app_dev.players where organization_id=$1 order by id`, [sportingGroup])).rows;
+  const save = (connection, rows) => privateQuery(connection,
+    "select app_dev.save_group_roster($1,$2::jsonb) as changed", [sportingGroup, JSON.stringify(rows)], "Guardar planilla");
+  const before = await readRoster();
+  const sportingBefore = await sportingState(controller);
+  assert.equal(before.length, 10);
+  const edits = structuredClone(before);
+  Object.assign(edits[0], { full_name: "Titular nuevo", preferred_position: "MID", secondary_position: "FWD", skill_level: 2 });
+  edits[9].full_name = "Otro titular";
+  await authenticate(worker, member);
+  for (const [last, code] of [
+    [{ full_name: before[8].full_name }, "23505"],
+    [{ id: photoPlayer }, "40001"],
+    [{ id: before[0].id }, "40001"]
+  ]) {
+    const invalid = structuredClone(edits);
+    Object.assign(invalid[9], last);
+    await assert.rejects(save(worker, invalid), { code });
+    assert.deepEqual(await readRoster(), before, "No puede quedar aplicada ni siquiera la primera fila.");
+  }
+  await assert.rejects(save(worker, edits.slice(0, -1)), { code: "40001" });
+  await privateQuery(worker, "reset role; set role anon");
+  await assert.rejects(save(worker, edits), { code: "42501" });
+  await authenticate(worker, member);
+  let waiting;
+  await preserveFailureDuringCleanup(async () => {
+    await holdGroup(controller, sportingGroup);
+    waiting = observeQuery(save(worker, edits));
+    await waitForDatabaseLock(controller, pids.controller, pids.worker, waiting);
+    await authenticate(controller, owner);
+    const removed = await privateQuery(controller,
+      "delete from app_dev.organization_admins where organization_id=$1 and admin_id=$2", [sportingGroup, member]);
+    assert.equal(removed.rowCount, 1);
+    await privateQuery(controller, "reset role; commit");
+    const denied = await waiting.promise;
+    assert.equal(denied.ok, false);
+    assert.equal(denied.error.code, "42501");
+    assert.deepEqual(await readRoster(), before);
+    await privateQuery(controller,
+      "insert into app_dev.organization_admins(organization_id,admin_id,created_by) values($1,$2,$3)", [sportingGroup, member, owner]);
+
+    await holdGroup(controller, sportingGroup);
+    const competing = structuredClone(edits);
+    competing[0].full_name = "Edición anterior";
+    competing[1].skill_level = 7;
+    waiting = observeQuery(save(worker, competing));
+    await waitForDatabaseLock(controller, pids.controller, pids.worker, waiting);
+    await authenticate(controller, owner);
+    assert.equal((await save(controller, edits)).rows[0].changed, 2);
+    await privateQuery(controller, "reset role; commit");
+    const stale = await waiting.promise;
+    assert.equal(stale.ok, false, "La segunda edición debe detectar la versión anterior.");
+    assert.equal(stale.error.code, "40001");
+    const after = await readRoster();
+    assert.deepEqual(after.slice(1, 9), before.slice(1, 9), "Las filas intactas conservan su fecha de actividad.");
+    assert.equal(after[0].full_name, "Titular nuevo");
+    assert.equal(after[0].skill_level, 2);
+    assert.equal(after[0].preferred_position, "MID");
+    assert.equal(after[0].secondary_position, "FWD");
+    assert.equal(after[9].full_name, "Otro titular");
+    const legacy = after.map(({ id, full_name, skill_level, expected_updated_at }) =>
+      ({ id, full_name, skill_level, expected_updated_at }));
+    legacy[0].skill_level = 4;
+    assert.equal((await save(worker, legacy)).rows[0].changed, 1);
+    const latest = await readRoster();
+    assert.equal(latest[0].preferred_position, "MID");
+    assert.equal(latest[0].secondary_position, "FWD");
+    latest[0].preferred_position = latest[0].secondary_position = null;
+    assert.equal((await save(worker, latest)).rows[0].changed, 1);
+    const cleared = await readRoster();
+    assert.equal(cleared[0].preferred_position, null);
+    assert.equal(cleared[0].secondary_position, null);
+    assert.equal((await save(worker, cleared)).rows[0].changed, 0);
+    assert.deepEqual(await readRoster(), cleared, "Reenviar la misma planilla no debe crear actividad.");
+    assert.deepEqual(await sportingState(controller), sportingBefore);
+  }, async () => {
+    await rollbackThenReset(controller);
+    if (waiting) await waiting.promise;
+    await rollbackThenReset(worker);
+  });
+  console.log("PostgreSQL 17: planilla atómica, permisos, concurrencia y posiciones verificados.");
+}
+
 async function revokeWhileWaiting(controller, worker, pids) {
   const baseline = await sportingState(controller);
   assert.equal(baseline.match[0].status, "confirmed");
@@ -380,6 +466,7 @@ async function runSyntheticScenario(config, sources, failAfterSchema) {
       worker: (await privateQuery(worker, "select pg_backend_pid() as pid")).rows[0].pid
     };
     assert.notEqual(pids.controller, pids.worker, "Las carreras requieren dos conexiones PostgreSQL independientes.");
+    await saveRosterWhileWaiting(controller, worker, pids);
     await revokeWhileWaiting(controller, worker, pids);
     await newPhotoWhileRetiring(controller, worker, pids);
     await venuesRespectGroupAndCapacity(controller, worker, pids);

@@ -13,7 +13,7 @@ describe("autores y formación final", () => {
   it("vincula los goles de un invitado nuevo con su identificador en la misma formación", async () => {
     const user = userEvent.setup();
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor enableScorers defaultScoreA={0} defaultScoreB={2} existingParticipants={participants} onSubmit={save} submitLabel="Guardar" />);
+    render(<MatchResultEditor expectedVersion={0} enableScorers defaultScoreA={0} defaultScoreB={2} existingParticipants={participants} onSubmit={save} submitLabel="Guardar" />);
     await user.click(screen.getByText("Agregar cambios"));
     await user.click(screen.getByRole("button", { name: "Agregar invitado" }));
     await user.type(screen.getByRole("textbox", { name: "Nombre del invitado de reemplazo 1" }), "Refuerzo");
@@ -32,7 +32,7 @@ describe("autores y formación final", () => {
   it("revalida los goles contra el equipo nuevo al cambiar una asignación y conserva los autores al corregir notas", async () => {
     const user = userEvent.setup();
     const save = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor enableScorers defaultScorers={[{ participantId: "player:p1", goals: 2 }]} defaultScoreA={2} defaultScoreB={0} existingParticipants={participants} onSubmit={save} submitLabel="Guardar" />);
+    render(<MatchResultEditor expectedVersion={0} enableScorers defaultScorers={[{ participantId: "player:p1", goals: 2 }]} defaultScoreA={2} defaultScoreB={0} existingParticipants={participants} onSubmit={save} submitLabel="Guardar" />);
     await user.click(screen.getByText("Editar formacion"));
     await user.selectOptions(screen.getByLabelText("Equipo de Ana"), "B");
     await user.click(screen.getByRole("button", { name: "Guardar" }));

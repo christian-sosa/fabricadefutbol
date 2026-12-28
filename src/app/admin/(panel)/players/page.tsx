@@ -21,6 +21,7 @@ import { PlayerInjuryBadge } from "@/components/ui/player-injury-badge";
 import { Select } from "@/components/ui/select";
 import { secondaryActionClass } from "@/components/ui/styles";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
+import { MATCH_MODALITIES } from "@/lib/constants";
 import { DEFAULT_SKILL_LEVEL, formatSkillLevelLabel, SKILL_LEVEL_OPTIONS } from "@/lib/domain/skill-level";
 import { getAdminPlayers } from "@/lib/queries/admin";
 import { withOrgQuery } from "@/lib/org";
@@ -37,7 +38,7 @@ const playersRosterGridColumns =
 export default async function AdminPlayersPage({
   searchParams
 }: {
-  searchParams: Promise<{ org?: string; error?: string; success?: string; notice?: string; photoPlayer?: string; refresh?: string; view?: string }>;
+  searchParams: Promise<{ org?: string; error?: string; success?: string; notice?: string; photoPlayer?: string; refresh?: string; view?: string; from?: string; modality?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
   const { admin, selectedOrganization } = await requireAdminOrganization(resolvedSearchParams.org);
@@ -54,52 +55,71 @@ export default async function AdminPlayersPage({
   const bulkFormId = `bulk-players-form-${selectedOrganization.id}`;
   const showCreateForm = resolvedSearchParams.view === "new" || players.length === 0;
   const showEditRoster = !showCreateForm;
-  const createHref = withOrgQuery("/admin/players?view=new", selectedOrganization.slug);
+  const modality = MATCH_MODALITIES.find((value) => value === resolvedSearchParams.modality);
+  const justAddedList = showEditRoster && resolvedSearchParams.from === "list" && Boolean(success);
+  const createHref = withOrgQuery(`/admin/players?view=new${modality ? `&modality=${modality}` : ""}`, selectedOrganization.slug);
   const editHref = withOrgQuery("/admin/players?view=edit", selectedOrganization.slug);
+  const matchHref = withOrgQuery(modality ? `/admin/matches/new?modality=${modality}` : "/admin/matches/new", selectedOrganization.slug);
 
   return (
     <div className="space-y-4">
-      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} />
+      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} compact={showCreateForm || justAddedList} />
 
-      <Card>
+      {players.length > 0 ? <Card>
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <CardTitle>Gestión de jugadores</CardTitle>
+            <h1 className="text-xl font-bold text-white">Gestión de jugadores</h1>
             <CardDescription className="mt-1">
-              {players.length} jugadores cargados en {selectedOrganization.name}.
+              {players.length === 1 ? "1 jugador cargado" : `${players.length} jugadores cargados`} en {selectedOrganization.name}.
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link className={showCreateForm ? primaryActionLinkClass : secondaryActionLinkClass} href={createHref}>
+            <Link aria-current={showCreateForm ? "page" : undefined} className={showCreateForm ? primaryActionLinkClass : secondaryActionLinkClass} href={createHref}>
               Alta de jugador
             </Link>
-            <Link className={showEditRoster ? primaryActionLinkClass : secondaryActionLinkClass} href={editHref}>
+            <Link aria-current={showEditRoster ? "page" : undefined} className={showEditRoster && !justAddedList ? primaryActionLinkClass : secondaryActionLinkClass} href={editHref}>
               Editar planilla
             </Link>
           </div>
         </div>
 
-        {error ? <p className="mt-3 text-sm font-semibold text-danger" role="alert">{error}</p> : null}
-        {success ? <p className="mt-3 text-sm font-semibold text-emerald-300" role="status">{success}</p> : null}
-        {resolvedSearchParams.notice ? <p className="mt-3 text-sm font-semibold text-amber-200" role="status">{resolvedSearchParams.notice}</p> : null}
-      </Card>
+        {justAddedList ? (
+          <div className="mt-4 flex flex-col gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-bold text-emerald-200" role="status">{success}</p>
+              <p className="mt-1 text-sm text-slate-200">Podés ajustar los niveles abajo o pasar al partido y sumar invitados.</p>
+            </div>
+            <Link className={`${primaryActionLinkClass} shrink-0`} href={matchHref}>Armar partido</Link>
+          </div>
+        ) : null}
+      </Card> : null}
+      {error ? <p className="text-sm font-semibold text-amber-200" role="alert">{error}</p> : null}
+      {success && !justAddedList ? <p className="text-sm font-semibold text-emerald-300" role="status">{success}</p> : null}
+      {resolvedSearchParams.notice ? <p className="text-sm font-semibold text-amber-200" role="status">{resolvedSearchParams.notice}</p> : null}
 
       {showCreateForm ? (
         <Card>
-          <CardTitle>Cargá el plantel de una vez</CardTitle>
-          <CardDescription className="mt-2">Pegá la lista que ya usás para organizar el partido.</CardDescription>
-          <BulkCreatePlayersForm organizationId={selectedOrganization.id} />
+          {players.length === 0 ? (
+            <h1 className="text-2xl font-black tracking-tight text-white">Cargá tus primeros jugadores</h1>
+          ) : <CardTitle>Sumá jugadores en una sola tanda</CardTitle>}
+          <CardDescription className="mt-2 text-slate-300">
+            Pegá la lista de WhatsApp, incluso si está numerada. Todos empiezan con nivel Intermedio y podés cambiarlo después.
+          </CardDescription>
+          <BulkCreatePlayersForm key={selectedOrganization.id} existingNames={players.map((player) => player.full_name)}
+            modality={modality} organizationId={selectedOrganization.id} />
         </Card>
       ) : null}
 
       {showCreateForm ? (
         <Card>
-          <CardTitle>Alta de jugador</CardTitle>
+          <CardTitle>Agregar un solo jugador</CardTitle>
           <CardDescription>
             Las posiciones son opcionales y ayudan a armar los equipos de fútbol 9, 10 y 11.
           </CardDescription>
           <ActionForm action={createPlayerFormAction} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_220px_minmax(0,1.2fr)] lg:items-start">
             <input name="organizationId" type="hidden" value={selectedOrganization.id} />
+            {players.length === 0 || modality ? <input name="from" type="hidden" value="list" /> : null}
+            {modality ? <input name="modality" type="hidden" value={modality} /> : null}
             <label className="grid gap-1 text-sm text-slate-300">
               Nombre completo
               <Input aria-label="Nombre completo del jugador" name="fullName" placeholder="Nombre completo" required />
@@ -143,6 +163,8 @@ export default async function AdminPlayersPage({
           <ActionForm action={updatePlayersFormAction} className="sticky top-20 z-10 mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-700 bg-slate-950/95 p-3" id={bulkFormId}>
             <PlayersRosterPendingStatus />
             <input name="organizationId" type="hidden" value={selectedOrganization.id} />
+            {justAddedList ? <input name="from" type="hidden" value="list" /> : null}
+            {justAddedList && modality ? <input name="modality" type="hidden" value={modality} /> : null}
             <FormSubmitButton pendingLabel="Guardando planilla…">Guardar toda la planilla</FormSubmitButton>
           </ActionForm>
 
@@ -164,6 +186,7 @@ export default async function AdminPlayersPage({
                  data-roster-player={player.id}
               >
                 <input form={bulkFormId} name="playerId" type="hidden" value={player.id} />
+                <input form={bulkFormId} name="expectedUpdatedAt" type="hidden" value={player.updated_at} />
                 <div className="min-w-0 space-y-1">
                   <label className="flex h-4 items-center justify-between gap-2 text-xs leading-4 text-slate-300" htmlFor={`player-name-${player.id}`}>
                     Nombre

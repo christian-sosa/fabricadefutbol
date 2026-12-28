@@ -39,6 +39,33 @@ describe("organization photo retention", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
+  it("envía a la RPC el último microsegundo observado, sin truncarlo ni admitir actividad posterior", async () => {
+    const { run, rpc } = setup({
+      createdAt: "2025-01-01T00:00:00.987111Z",
+      photoAt: "2025-01-01T00:00:00.987654Z"
+    });
+    rpc.mockResolvedValueOnce({ data: false, error: null });
+    expect(await run()).toMatchObject({ purgedOrganizations: 0, deletedPlayerPhotos: 0 });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("retire_group_player_photo", expect.objectContaining({
+      p_expected_path: PATH, p_activity_before: "2025-01-01T00:00:00.987654Z"
+    }));
+  });
+
+  it("espera el vencimiento completo aunque falte un solo microsegundo", async () => {
+    const { run, fake, rpc } = setup({ photoAt: "2025-11-21T09:00:00.000001-03:00" });
+    expect(await run()).toMatchObject({ scheduledOrganizations: 1, deletedPlayerPhotos: 0 });
+    expect(fake.table("organizations")[0].player_photos_purge_at).toBe("2026-05-20T12:00:00.000001Z");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("reconoce el mismo vencimiento de PostgREST con otra zona y precisión", async () => {
+    const { run, fake } = setup({ createdAt: "2026-03-25T00:00:00.000Z" });
+    const stored = "2026-09-20T21:00:00-03:00";
+    await fake.client.from("organizations").update({ player_photos_purge_at: stored }).eq("id", "org-1");
+    expect((await run()).scheduledOrganizations).toBe(0);
+    expect(fake.table("organizations")[0].player_photos_purge_at).toBe(stored);
+  });
+
   it("borra sólo fotos registradas vencidas y conserva portada/datos deportivos", async () => {
     const { run, fake, remove, rpc } = setup();
     expect(await run()).toMatchObject({ purgedOrganizations: 1, deletedPlayerPhotos: 1 });

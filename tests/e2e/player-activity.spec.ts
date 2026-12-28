@@ -164,7 +164,7 @@ test("la lesión se muestra en el ranking público y exime de inactividad sin al
       const size = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: window.innerWidth }));
       expect(size.width).toBeLessThanOrEqual(size.viewport + 1);
       const screenshot = testInfo.outputPath("ranking-lesionado.png");
-      await page.screenshot({ path: screenshot, animations: "disabled" });
+      await anonymousPage.screenshot({ path: screenshot, animations: "disabled" });
       await testInfo.attach("ranking-lesionado", { path: screenshot, contentType: "image/png" });
     } finally {
       // This state belongs only to the accredited disposable fixture in app_dev.

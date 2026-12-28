@@ -24,7 +24,10 @@ vi.mock("@/lib/auth/admin", () => ({
   getOrganizationWriteAccess: async () => ({ canWrite: true })
 }));
 vi.mock("@/lib/queries/admin", () => ({
-  getAdminDashboardData: async () => ({ playersCount: 10, draftsCount: 0, confirmedCount: 0, finishedCount: 1, latestMatches: [] })
+  getAdminDashboardData: async () => ({
+    playersCount: 10, draftsCount: 0, confirmedCount: 0, finishedCount: 1, pendingResultsCount: 0,
+    draftMatch: null, nextMatch: null, pendingResult: null, latestMatches: []
+  })
 }));
 vi.mock("@/lib/queries/public", () => ({ getOrganizationSeasons: async () => [] }));
 vi.mock("@/lib/supabase/server", () => ({

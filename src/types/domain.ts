@@ -1,8 +1,10 @@
+import type { MatchResultInput } from "@/lib/domain/match-result";
+
 export type MatchStatus = "draft" | "confirmed" | "finished" | "cancelled";
 export type MatchModality = "5v5" | "6v6" | "7v7" | "9v9" | "10v10" | "11v11";
 export type TeamSide = "A" | "B";
 export type SubstituteAssignment = { participantId: string; team: TeamSide | null };
-export type MatchScorerInput = { participantId: string; goals: number };
+export type MatchScorerInput = NonNullable<MatchResultInput["scorers"]>[number];
 export type WinnerTeam = TeamSide | "DRAW";
 export type ResultAssignmentTeam = TeamSide | "OUT";
 export type PlayerRecentResult = "V" | "E" | "D";
@@ -51,29 +53,4 @@ export type PlayerComputedStats = {
   isAbsent?: boolean;
 };
 
-export type MatchResultInput = {
-  expectedVersion?: number;
-  scoreA: number;
-  scoreB: number;
-  notes?: string;
-  mvpParticipantId?: string | null;
-  scorers?: MatchScorerInput[];
-  lineup?: {
-    assignments: Array<{
-      participantId: string;
-      team: ResultAssignmentTeam;
-    }>;
-    absencePenaltyParticipantIds?: string[];
-    newGuests?: Array<{
-      clientId?: string;
-      name: string;
-      rating: number;
-      team: TeamSide;
-    }>;
-    newPlayers?: Array<{
-      playerId: string;
-      team: TeamSide;
-    }>;
-    handicapTeam?: TeamSide | null;
-  };
-};
+export type { MatchResultInput };

@@ -12,10 +12,11 @@ describe("GroupActivityValueCard", () => {
     render(
       <GroupActivityValueCard
         finishedCount={3}
+        pendingResultsCount={2}
         playersCount={16}
         seasonLabel="Temporada 2026"
         seasonRange="01/01/2026 a 31/12/2026"
-        totalMatches={5}
+        totalMatches={10}
       />
     );
 

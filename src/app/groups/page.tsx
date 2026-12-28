@@ -10,10 +10,11 @@ import { MatchDateTime } from "@/components/matches/match-date-time";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { PlayerAvatar } from "@/components/ui/player-avatar";
 import { withShareTracking } from "@/lib/growth";
+import { getSupabaseTargetEnv } from "@/lib/env";
 import { buildMatchHistoryHref, parseMatchHistorySeason } from "@/lib/match-history-navigation";
 import { getOrganizationImageUrl } from "@/lib/organization-images";
 import { withOrgQuery } from "@/lib/org";
-import { buildAbsolutePublicUrl } from "@/lib/public-url";
+import { buildAbsolutePublicUrl, getPublicAppUrl } from "@/lib/public-url";
 import { getHomeSummary, getViewerAdminOrganizations, resolvePublicOrganization } from "@/lib/queries/public";
 import { formatRendimiento } from "@/lib/utils";
 import { buildPublicMetadata } from "@/lib/seo";
@@ -35,6 +36,10 @@ export default async function GroupsPage({ searchParams }: {
     getViewerAdminOrganizations()
   ]);
   const summary = await getHomeSummary(selectedOrganization?.id ?? null);
+  const commit = process.env.VERCEL_GIT_COMMIT_SHA;
+  const productionRevision = process.env.VERCEL_ENV === "production" && commit && /^[a-f0-9]{40}$/.test(commit)
+    && getSupabaseTargetEnv() === "production" && getPublicAppUrl() === "https://fabricadefutbol.com.ar"
+    ? commit : undefined;
   const groupShareUrl = selectedOrganization
     ? buildAbsolutePublicUrl(withShareTracking(withOrgQuery("/groups", selectedOrganization.slug), "group"))
     : null;
@@ -53,7 +58,7 @@ export default async function GroupsPage({ searchParams }: {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" data-groups-revision={productionRevision}>
       {selectedOrganization ? (
         <>
           <header className="space-y-4">

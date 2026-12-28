@@ -21,14 +21,27 @@ export type OrganizationPhotoRetentionSummary = {
   resetOrganizations: number;
 };
 
+// Postgres conserva seis decimales de segundo. Date aplica el huso horario
+// pero trunca a milisegundos, así que retenemos los tres dígitos restantes.
+function retentionInstant(value: string, days = 0) {
+  const milliseconds = Date.parse(value) + days * 86_400_000;
+  const remainder = /\.\d{3}(\d{1,3})/.exec(value)?.[1] ?? "";
+  return {
+    iso: new Date(milliseconds).toISOString().replace("Z", `${remainder}Z`),
+    microseconds: BigInt(milliseconds) * BigInt(1000) + BigInt(remainder.padEnd(3, "0"))
+  };
+}
+
 function latestActivity(organization: OrganizationRetentionRow, rows: ActivityRow[]) {
-  let latest = Date.parse(organization.created_at);
+  let latest = retentionInstant(organization.created_at);
   for (const row of rows) {
     for (const value of [row.created_at, row.updated_at, row.photo_updated_at]) {
-      if (value && Number.isFinite(Date.parse(value))) latest = Math.max(latest, Date.parse(value));
+      if (!value) continue;
+      const activity = retentionInstant(value);
+      if (activity.microseconds > latest.microseconds) latest = activity;
     }
   }
-  return new Date(latest).toISOString();
+  return latest.iso;
 }
 
 async function activityFor(supabase: DbClient, organization: OrganizationRetentionRow) {
@@ -51,6 +64,7 @@ export async function purgeExpiredOrganizationPlayerPhotos(params: {
   now?: Date;
 }) {
   const now = params.now ?? new Date();
+  const nowMicros = retentionInstant(now.toISOString()).microseconds;
   const summary: OrganizationPhotoRetentionSummary = {
     scannedOrganizations: 0, scheduledOrganizations: 0, purgedOrganizations: 0,
     deletedPlayerPhotos: 0, resetOrganizations: 0
@@ -66,11 +80,12 @@ export async function purgeExpiredOrganizationPlayerPhotos(params: {
     for (const organization of organizations) {
       summary.scannedOrganizations += 1;
       const activity = await activityFor(params.supabase, organization);
-      const desiredPurgeAt = new Date(Date.parse(activity.latest) + ORGANIZATION_PLAYER_PHOTO_RETENTION_DAYS * 86_400_000).toISOString();
-      if (Date.parse(desiredPurgeAt) > now.getTime()) {
-        if (organization.player_photos_purge_at !== desiredPurgeAt || organization.player_photos_purged_at) {
+      const expiry = retentionInstant(activity.latest, ORGANIZATION_PLAYER_PHOTO_RETENTION_DAYS);
+      if (expiry.microseconds > nowMicros) {
+        const scheduled = organization.player_photos_purge_at && retentionInstant(organization.player_photos_purge_at);
+        if (!scheduled || scheduled.microseconds !== expiry.microseconds || organization.player_photos_purged_at) {
           const { error: updateError } = await params.supabase.from("organizations")
-            .update({ player_photos_purge_at: desiredPurgeAt, player_photos_purged_at: null }).eq("id", organization.id);
+            .update({ player_photos_purge_at: expiry.iso, player_photos_purged_at: null }).eq("id", organization.id);
           if (updateError) throw new Error(updateError.message);
           if (organization.player_photos_purged_at) summary.resetOrganizations += 1;
           else summary.scheduledOrganizations += 1;
@@ -100,7 +115,7 @@ export async function purgeExpiredOrganizationPlayerPhotos(params: {
         .delete().eq("organization_id", organization.id);
       if (snapshotError) throw new Error(snapshotError.message);
       const { error: markError } = await params.supabase.from("organizations")
-        .update({ player_photos_purge_at: desiredPurgeAt, player_photos_purged_at: now.toISOString() })
+        .update({ player_photos_purge_at: expiry.iso, player_photos_purged_at: now.toISOString() })
         .eq("id", organization.id);
       if (markError) throw new Error(markError.message);
       summary.purgedOrganizations += 1;

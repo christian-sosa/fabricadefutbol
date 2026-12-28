@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -147,6 +148,39 @@ type ManualParticipant = {
   source: "player" | "guest";
 };
 
+function MatchCreationActions({ manual, onToggle, canSubmit, statusId, sectionId }: {
+  manual: boolean;
+  onToggle: () => void;
+  canSubmit: boolean;
+  statusId: string;
+  sectionId: string;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <FormSubmitButton
+        aria-describedby={statusId}
+        className="w-full sm:w-auto"
+        disabled={!canSubmit}
+        pendingLabel={manual ? "Creando partido…" : "Generando equipos…"}
+      >
+        {manual ? "Crear partido con equipos manuales" : "Crear partido y generar equipos"}
+      </FormSubmitButton>
+      <Button
+        aria-controls={manual ? sectionId : undefined}
+        aria-expanded={manual}
+        className="w-full sm:w-auto"
+        disabled={pending}
+        onClick={onToggle}
+        type="button"
+        variant="secondary"
+      >
+        {manual ? "Volver al armado automático" : "Armar equipos yo mismo"}
+      </Button>
+    </div>
+  );
+}
+
 // Mapa derivado del unico source of truth en `@/lib/constants` para evitar
 // tener dos tablas de modalidades que se desincronicen en el futuro.
 const EXPECTED_PLAYERS: Record<MatchModality, number> = Object.fromEntries(
@@ -201,6 +235,9 @@ export function NewMatchForm({
   const [goalkeeperPlayers, setGoalkeeperPlayers] = useState<Record<string, boolean>>(() => Object.fromEntries((initialValues?.goalkeeperPlayerIds ?? []).map((id) => [id, true])));
   const [guestRows, setGuestRows] = useState<GuestRow[]>(() => (initialValues?.guests ?? []).map((guest, index) => ({ key: index + 1, name: guest.name, rating: String(guest.rating) })));
   const [showManualBuilder, setShowManualBuilder] = useState(false);
+  const manualHeading = useRef<HTMLHeadingElement>(null);
+  const [teamALabel, setTeamALabel] = useState("");
+  const [teamBLabel, setTeamBLabel] = useState("");
   const [manualAssignments, setManualAssignments] = useState<Record<string, TeamSide>>({});
   const [substituteAssignments, setSubstituteAssignments] = useState<Record<string, TeamSide | null>>(
     () => Object.fromEntries((initialValues?.substituteAssignments ?? []).map((assignment) => [assignment.participantId, assignment.team]))
@@ -209,6 +246,11 @@ export function NewMatchForm({
   const [playerSearch, setPlayerSearch] = useState("");
   const [onlySelected, setOnlySelected] = useState(false);
   const formId = useId();
+  useEffect(() => {
+    if (!showManualBuilder) return;
+    manualHeading.current?.focus({ preventScroll: true });
+    manualHeading.current?.scrollIntoView?.({ block: "start" });
+  }, [showManualBuilder]);
   const normalizedSearch = playerSearch.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es").trim();
   const searchablePlayers = useMemo(() => players.map((player) => ({
     id: player.id,
@@ -456,7 +498,8 @@ export function NewMatchForm({
     }}>
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="requestId" type="hidden" value={draftRequestId} />
-      <input name="manualAssignmentsPayload" type="hidden" value={manualAssignmentsPayload} />
+      <input name="creationMode" type="hidden" value={showManualBuilder ? "manual" : "auto"} />
+      {showManualBuilder ? <input name="manualAssignmentsPayload" type="hidden" value={manualAssignmentsPayload} /> : null}
       <input name="substituteAssignmentsPayload" type="hidden" value={JSON.stringify(activeSubstituteAssignments)} />
       <div className="grid gap-3 md:grid-cols-3">
         <MatchDateTimeFields
@@ -705,12 +748,12 @@ export function NewMatchForm({
       ) : null}
 
       {showManualBuilder ? (
-        <div className="rounded-xl border border-slate-700 bg-slate-900 p-3">
+        <section aria-labelledby={`${formId}-manual-title`} className="rounded-xl border border-slate-700 bg-slate-900 p-3" id={`${formId}-manual`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-sm font-semibold text-slate-100">Armado manual de equipos</p>
+              <h3 className="scroll-mt-24 text-base font-semibold text-slate-100" id={`${formId}-manual-title`} ref={manualHeading} tabIndex={-1}>Armado manual de equipos</h3>
               <p className="text-xs text-slate-400">
-                Asigna cada {supportsSubstitutes ? "titular" : "convocado"} al primer o segundo equipo. Deben quedar {teamSize} por lado.
+                Asigná cada {supportsSubstitutes ? "titular" : "convocado"} al primer o segundo equipo. Deben quedar {teamSize} por lado.
               </p>
             </div>
             <p className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-300">
@@ -731,10 +774,10 @@ export function NewMatchForm({
 
                 return (
                   <div
-                    className="grid gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 md:grid-cols-[1fr_130px]"
+                    className="grid min-w-0 gap-2 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 md:grid-cols-[minmax(0,1fr)_10rem]"
                     key={participant.participantId}
                   >
-                    <div className="text-sm text-slate-100">
+                    <div className="min-w-0 break-words text-sm text-slate-100">
                       <span>{participant.fullName}</span>
                       <span className="ml-2 text-xs text-slate-400">
                         {participant.source === "guest"
@@ -744,6 +787,7 @@ export function NewMatchForm({
                     </div>
                     <Select
                       aria-label={`Equipo de ${participant.fullName}`}
+                      className="min-w-0 scroll-mt-24 scroll-mb-60"
                       onChange={(event) =>
                         setManualAssignments((current) => ({
                           ...current,
@@ -760,7 +804,7 @@ export function NewMatchForm({
               })}
             </div>
           ) : (
-            <p className="mt-3 text-sm text-slate-400">Selecciona convocados para empezar el armado manual.</p>
+            <p className="mt-3 text-sm text-slate-400">Elegí convocados para empezar el armado manual.</p>
           )}
 
           {!manualParticipantsComplete ? (
@@ -768,7 +812,7 @@ export function NewMatchForm({
               Para crear el partido manual debes completar exactamente {expected} convocados.
             </p>
           ) : null}
-          {!manualTeamsBalanced ? (
+          {manualParticipantsComplete && !manualTeamsBalanced ? (
             <p className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200">
               Los equipos manuales deben quedar en {teamSize} vs {teamSize}.
             </p>
@@ -782,7 +826,7 @@ export function NewMatchForm({
           <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3">
             <p className="text-sm font-semibold text-slate-100">Nombres para compartir</p>
             <p className="text-xs text-slate-400">
-              Si los dejas vacios se publican como {DEFAULT_TEAM_A_LABEL} y {DEFAULT_TEAM_B_LABEL}.
+              Si los dejás vacíos se publican como {DEFAULT_TEAM_A_LABEL} y {DEFAULT_TEAM_B_LABEL}.
             </p>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
               <div>
@@ -790,10 +834,13 @@ export function NewMatchForm({
                   Nombre del primer equipo
                 </label>
                 <Input
+                  className="scroll-mt-24 scroll-mb-60"
                   id="teamALabel"
                   maxLength={TEAM_LABEL_MAX_LENGTH}
                   name="teamALabel"
+                  onChange={(event) => setTeamALabel(event.target.value)}
                   placeholder={DEFAULT_TEAM_A_LABEL}
+                  value={teamALabel}
                 />
               </div>
               <div>
@@ -801,42 +848,36 @@ export function NewMatchForm({
                   Nombre del segundo equipo
                 </label>
                 <Input
+                  className="scroll-mt-24 scroll-mb-60"
                   id="teamBLabel"
                   maxLength={TEAM_LABEL_MAX_LENGTH}
                   name="teamBLabel"
+                  onChange={(event) => setTeamBLabel(event.target.value)}
                   placeholder={DEFAULT_TEAM_B_LABEL}
+                  value={teamBLabel}
                 />
               </div>
             </div>
           </div>
-
-          <div className="mt-3">
-            <FormSubmitButton
-              disabled={!canSubmitManual}
-              name="creationMode"
-              pendingLabel="Creando partido..."
-              value="manual"
-            >
-              Crear partido con equipos manuales
-            </FormSubmitButton>
-          </div>
-        </div>
+        </section>
       ) : null}
 
       {error ? <p className="text-sm font-semibold text-danger" role="alert">{error}</p> : null}
-      <div className="sticky bottom-3 z-20 rounded-xl border border-slate-600 bg-slate-950/95 p-3 shadow-lg backdrop-blur">
-      <p className="mb-3 text-sm text-slate-200" id={`${formId}-roster-status`} role="status">
-        {rosterStatus}
-        {!goalkeepersReady ? " Elegiste un arquero: marcá el segundo o desmarcá el actual." : ""}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <FormSubmitButton aria-describedby={`${formId}-roster-status`} className="w-full sm:w-auto" disabled={!rosterComplete || !goalkeepersReady} name="creationMode" pendingLabel="Generando equipos..." value="auto">
-          Crear partido y generar equipos
-        </FormSubmitButton>
-        <Button onClick={() => setShowManualBuilder((current) => !current)} type="button" variant="secondary">
-          {showManualBuilder ? "Ocultar armado manual" : "Armar equipos yo mismo"}
-        </Button>
-      </div>
+      <div className="sticky bottom-3 z-20 rounded-xl border border-slate-600 bg-slate-950/95 p-3 shadow-lg backdrop-blur [@media(max-height:30rem)]:static">
+        <p className="mb-3 text-sm text-slate-200" id={`${formId}-roster-status`} role="status">
+          {showManualBuilder && rosterComplete
+            ? `Primer equipo ${manualTeamACount}/${teamSize} · Segundo equipo ${manualTeamBCount}/${teamSize}.`
+            : rosterStatus}
+          {!goalkeepersReady ? " Elegiste un arquero: marcá el segundo o desmarcá el actual." : ""}
+          {showManualBuilder && !goalkeepersSeparatedInManual ? " Asigná un arquero a cada equipo." : ""}
+        </p>
+        <MatchCreationActions
+          canSubmit={showManualBuilder ? canSubmitManual : rosterComplete && goalkeepersReady}
+          manual={showManualBuilder}
+          onToggle={() => setShowManualBuilder((current) => !current)}
+          sectionId={`${formId}-manual`}
+          statusId={`${formId}-roster-status`}
+        />
       </div>
     </ActionForm>
   );

@@ -79,6 +79,8 @@ export const test = base.extend<{ disposableAdmin: DisposableAdmin }>({
           await login.getByRole("button", { name: "Ingresar con email", exact: true }).click();
           await expect(page).toHaveURL((url) => url.pathname === "/admin/new");
           const form = page.locator("form").filter({ has: page.getByRole("textbox", { name: "Nombre del nuevo grupo" }) });
+          await expect(form.getByLabel("Nombre del nuevo grupo")).toHaveAccessibleDescription(/catálogo público/);
+          await page.screenshot({ path: test.info().outputPath("alta-grupo.png"), animations: "disabled" });
           const id = await form.locator('input[name="organizationId"]').inputValue();
           if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("El alta de grupo no proporcionó un UUID válido.");
           const existing = await client.from("organizations").select("id").eq("id", id).maybeSingle().throwOnError();

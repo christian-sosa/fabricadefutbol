@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "revision": "delete-finished-group-match-20261112",
-  "sha256": "a21f271c87a6d462cc14da88b350d6da0b29d1d9be5202d0c319644cd1c8a80b",
+  "revision": "save_group_roster_20261228",
+  "sha256": "8445bb97f7a48901c8681bca186eef104b6aa9aee45b2332b1fe600b04b3500d",
   "bucket": "groups-sql-artifacts",
-  "object": "a21f271c87a6d462cc14da88b350d6da0b29d1d9be5202d0c319644cd1c8a80b.json.gz"
+  "object": "8445bb97f7a48901c8681bca186eef104b6aa9aee45b2332b1fe600b04b3500d.json.gz"
 }

@@ -42,11 +42,10 @@ yarn-error.log*
 pnpm-debug.log*
 
 # local env files (keep template tracked)
-.env
-.env.*
+.env*
 *.local
-!.env.example
-!.env.test.example
+!/.env.example
+!/.env.test.example
 
 # vercel
 .vercel
@@ -65,9 +64,17 @@ pnpm-debug.log*
 .eslintcache
 
 # local data/backups
+backups/
+dumps/
+backup.json
+dump.json
+backup-*.csv
+dump-*.csv
+*.bak
+*.backup
 *.dump
-*.sql.bak
-*.sql.backup
+*.sql.gz
+*.dump.gz
 *.db
 *.sqlite
 *.sqlite3

@@ -16,17 +16,17 @@ import { AdminGroupDirectory } from "@/components/admin/admin-group-directory";
 import { AdminMatchOverview } from "@/components/admin/admin-match-overview";
 import { GroupActivityValueCard } from "@/components/admin/group-activity-value-card";
 import { OrganizationImage } from "@/components/groups/organization-image";
-import { Button } from "@/components/ui/button";
+import { FirstMatchSteps } from "@/components/admin/first-match-steps";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { ConfirmSubmitButton } from "@/components/ui/confirm-submit-button";
-import { Input } from "@/components/ui/input";
+import { GroupNameField } from "@/components/admin/group-name-field";
 import {
   getAdminOrganizationContext,
   getAdminOrganizationCreationAccess,
   getArchivedAdminOrganizations,
   getOrganizationWriteAccess
 } from "@/lib/auth/admin";
-import { MATCH_MODALITIES, TEAM_SIZE_BY_MODALITY } from "@/lib/constants";
+import { MATCH_MODALITIES } from "@/lib/constants";
 import { GROWTH_EVENTS } from "@/lib/growth";
 import { getOrganizationImageUrl } from "@/lib/organization-images";
 import { withOrgQuery } from "@/lib/org";
@@ -131,101 +131,25 @@ function AdminOnboardingCard({
   organizationSlug: string;
   modality?: string;
 }) {
-  const selectedModality = MATCH_MODALITIES.find((value) => value === modality) ?? "6v6";
-  const requiredPlayers = TEAM_SIZE_BY_MODALITY[selectedModality] * 2;
-  const totalMatches =
-    dashboardData.draftsCount + dashboardData.confirmedCount + dashboardData.finishedCount;
-  const draftMatch = dashboardData.latestMatches.find((match) => match.status === "draft");
-  const confirmedMatch = dashboardData.latestMatches.find((match) => match.status === "confirmed");
-  const steps = [
-    {
-      title: "Cargá jugadores",
-      description: `${dashboardData.playersCount} de ${requiredPlayers} jugadores para ${selectedModality}. Podés ajustar los niveles después.`,
-      done: dashboardData.playersCount >= requiredPlayers || totalMatches > 0,
-      href: withOrgQuery("/admin/players?view=new", organizationSlug),
-      cta: "Ir a jugadores"
-    },
-    {
-      title: draftMatch ? "Confirmá los equipos" : "Armá el primer partido",
-      description: draftMatch ? "Tu borrador está listo. Compará las opciones y elegí los equipos que van a jugar." : "Elegí modalidad, convocados, invitados y arqueros. Después confirmá una opción de equipos.",
-      done: dashboardData.confirmedCount + dashboardData.finishedCount > 0,
-      href: withOrgQuery(draftMatch ? `/admin/matches/${draftMatch.id}` : dashboardData.draftsCount ? "/admin/matches" : `/admin/matches/new?modality=${selectedModality}`, organizationSlug),
-      cta: "Armar partido"
-    },
-    {
-      title: "Compartí y cargá el resultado",
-      description: "Compartí los equipos por WhatsApp. Después del partido, cargá el resultado para actualizar ranking e historial.",
-      done: dashboardData.finishedCount > 0,
-      href: withOrgQuery(confirmedMatch ? `/admin/matches/${confirmedMatch.id}` : "/admin/matches", organizationSlug),
-      cta: "Ver partidos"
-    }
-  ];
-
-  const nextStep = steps.find((step) => !step.done);
-  if (!nextStep) return <Card className="border-emerald-400/20 bg-emerald-500/10">
+  if (dashboardData.finishedCount > 0) return <Card className="border-emerald-400/20 bg-emerald-500/10">
     <CardTitle>Prepará la próxima fecha</CardTitle>
     <CardDescription className="mt-2">Ya cerraste el primer partido. Repetí la convocatoria con una nueva fecha semanal, revisá quiénes juegan y compartí los nuevos equipos por WhatsApp.</CardDescription>
     {canWrite ? <TrackedLink className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground" eventName={GROWTH_EVENTS.ctaClicked} eventProperties={{ cta: "Repetir último partido", source: "admin_onboarding" }} href={withOrgQuery("/admin/matches/new?repeat=last", organizationSlug)}>Repetir último partido</TrackedLink> : null}
   </Card>;
 
+  const initialModality = MATCH_MODALITIES.find((value) => value === modality) ?? "6v6";
   return (
-    <section className="rounded-3xl border border-emerald-400/20 bg-emerald-500/10 p-5 shadow-[0_20px_46px_-36px_rgba(16,185,129,0.8)]">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-300">
-            Tu próximo paso
-          </p>
-          <h2 className="mt-2 text-2xl font-black text-white">{nextStep.title}</h2>
-          <p className="mt-2 max-w-2xl text-sm text-slate-300">
-            {nextStep.description}
-          </p>
-        </div>
-        {!canWrite ? (
-          <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-100">
-            Solo lectura
-          </span>
-        ) : null}
-      </div>
-
-      {canWrite ? <TrackedLink
-        className="mt-4 inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-foreground"
-        eventName={GROWTH_EVENTS.ctaClicked}
-        eventProperties={{ cta: nextStep.cta, source: "admin_onboarding" }}
-        href={nextStep.href}
-      >Continuar: {nextStep.title.toLocaleLowerCase("es")}</TrackedLink> : null}
-
-      <form className="mt-4 flex flex-wrap items-center gap-2" action="/admin">
-        <input name="org" type="hidden" value={organizationSlug} />
-        <label className="text-sm" htmlFor="onboarding-modality">¿Cuántos juegan?</label>
-        <select className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm" defaultValue={selectedModality} id="onboarding-modality" name="modality">
-          {MATCH_MODALITIES.map((value) => <option key={value} value={value}>{value.replace("v", " vs ")}</option>)}
-        </select><Button type="submit" variant="secondary">Actualizar pasos</Button>
-      </form>
-      <ol aria-label="Progreso del primer partido" className="mt-4 grid gap-3 md:grid-cols-3">
-        {steps.map((step, index) => (
-          <li
-            aria-current={step === nextStep ? "step" : undefined}
-            className="border-t border-slate-700 pt-3"
-            key={step.title}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <p className="text-sm font-semibold text-white">
-                {index + 1}. {step.title}
-              </p>
-              <span
-                className={`rounded-full px-2 py-1 text-[11px] font-semibold ${
-                  step.done
-                    ? "bg-emerald-500/15 text-emerald-200"
-                    : "bg-slate-800 text-slate-300"
-                }`}
-              >
-                {step.done ? "Listo" : "Pendiente"}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <FirstMatchSteps
+      key={`${organizationSlug}:${initialModality}`}
+      organizationSlug={organizationSlug}
+      initialModality={initialModality}
+      canWrite={canWrite}
+      playersCount={dashboardData.playersCount}
+      draftId={dashboardData.draftMatch?.id}
+      confirmedId={(dashboardData.pendingResult ?? dashboardData.nextMatch)?.id}
+      hasDrafts={dashboardData.draftsCount > 0}
+      hasConfirmed={dashboardData.confirmedCount > 0}
+    />
   );
 }
 
@@ -255,17 +179,17 @@ export default async function AdminDashboardPage({
       <Card className="rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">Tu espacio de trabajo</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">{organizations.length ? "Tu espacio de trabajo" : "Grupo gratis"}</p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-white">{organizations.length ? "Tus grupos" : "Creá tu primer grupo"}</h1>
-            <CardDescription className="mt-2 max-w-2xl">{organizations.length ? "Elegí el grupo que querés administrar. Cada uno tiene sus jugadores, partidos e historial." : "Empezá por el nombre. Después podés pegar la lista de jugadores y armar el primer partido."}</CardDescription>
+            <CardDescription className="mt-2 max-w-2xl text-slate-300">{organizations.length ? "Elegí el grupo que querés administrar. Cada uno tiene sus jugadores, partidos e historial." : "Elegí un nombre. Después pegá la lista de WhatsApp y armá los equipos. Los jugadores no necesitan registrarse."}</CardDescription>
           </div>
           {organizations.length && creationAccess.canCreateOrganization ? <Link className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-200" href="/admin/new">+ Nuevo grupo</Link> : null}
         </div>
         {organizations.length ? <div className="mt-6"><AdminGroupDirectory organizations={organizations} /></div> :
-          <ActionForm action={createOrganizationFormAction} className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <ActionForm action={createOrganizationFormAction} className="mt-5 max-w-xl space-y-4">
             <input name="organizationId" type="hidden" value={newOrganizationId} />
-            <Input aria-label="Nombre del grupo" name="name" placeholder="Nombre del grupo" required />
-            <FormSubmitButton disabled={!creationAccess.canCreateOrganization} pendingLabel="Creando grupo…">Crear grupo gratis</FormSubmitButton>
+            <GroupNameField disabled={!creationAccess.canCreateOrganization} label="Nombre del grupo" />
+            <FormSubmitButton className="w-full sm:w-auto" disabled={!creationAccess.canCreateOrganization} pendingLabel="Creando grupo…">Crear grupo gratis</FormSubmitButton>
           </ActionForm>}
         {!creationAccess.canCreateOrganization ? <Link className="mt-4 block text-sm text-emerald-300 underline" href="/feedback?intent=multiple_groups">Necesito administrar otro grupo</Link> : null}
       </Card>
@@ -291,7 +215,7 @@ export default async function AdminDashboardPage({
         success={resolvedSearchParams.success}
       />
 
-      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} titleAs="h1" />
+      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} titleAs="h1" compact={dashboardData.playersCount === 0 && dashboardData.latestMatches.length === 0} />
 
       <AdminOnboardingCard
         canWrite={canWriteSelectedOrganization}
@@ -302,12 +226,16 @@ export default async function AdminDashboardPage({
 
       <AdminMatchOverview
         canWrite={canWriteSelectedOrganization}
+        draftMatch={dashboardData.draftMatch}
         matches={dashboardData.latestMatches}
+        nextMatch={dashboardData.nextMatch}
         organizationSlug={selectedOrganization.slug}
+        pendingResult={dashboardData.pendingResult}
       />
 
       <GroupActivityValueCard
         finishedCount={dashboardData.finishedCount}
+        pendingResultsCount={dashboardData.pendingResultsCount}
         playersCount={dashboardData.playersCount}
         seasonLabel={activeSeason?.label}
         seasonRange={activeSeason ? formatOrganizationSeasonDates(activeSeason) : undefined}

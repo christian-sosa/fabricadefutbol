@@ -11,6 +11,7 @@ describe("group activity value helpers", () => {
       buildGroupActivityValueState({
         playersCount: 0,
         totalMatches: 0,
+        pendingResultsCount: 0,
         finishedCount: 0
       }).stage
     ).toBe("setup");
@@ -19,7 +20,8 @@ describe("group activity value helpers", () => {
   it("marca valor probado cuando ya hay resultados cargados", () => {
     const state = buildGroupActivityValueState({
       playersCount: 16,
-      totalMatches: 5,
+      totalMatches: 9,
+      pendingResultsCount: 2,
       finishedCount: 3
     });
 
@@ -30,21 +32,22 @@ describe("group activity value helpers", () => {
     expect(state.description).not.toMatch(/trial|prueba|plan|pago|reactivar/i);
   });
 
-  it("marca el grupo al dia cuando todos los partidos tienen resultado", () => {
+  it("marca el grupo al día aunque haya fechas futuras o borradores", () => {
     const state = buildGroupActivityValueState({
       playersCount: 21,
-      totalMatches: 10,
+      totalMatches: 12,
+      pendingResultsCount: 0,
       finishedCount: 10
     });
 
     expect(state.headline).toBe("Estado del grupo");
-    expect(state.description).toMatch(/Todo al dia/i);
+    expect(state.description).toMatch(/Todo al día/i);
     expect(state.pendingResultsCount).toBe(0);
   });
 
   it.each<[GroupActivityValueInput, string]>([
-    [{ playersCount: 10, totalMatches: 0, finishedCount: 0 }, "first_match"],
-    [{ playersCount: 0, totalMatches: 1, finishedCount: 0 }, "first_match"]
+    [{ playersCount: 10, totalMatches: 0, finishedCount: 0, pendingResultsCount: 0 }, "first_match"],
+    [{ playersCount: 0, totalMatches: 1, finishedCount: 0, pendingResultsCount: 0 }, "first_match"]
   ])("marca primeros partidos cuando hay carga inicial", (input, expectedStage) => {
     const state = buildGroupActivityValueState(input);
 

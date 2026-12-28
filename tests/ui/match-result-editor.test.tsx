@@ -8,7 +8,7 @@ describe("goleadores privados y suplentes", () => {
   it("asigna equipo al suplente y guarda sus goles junto con el acta", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor enableScorers defaultScoreA={2} defaultScoreB={0} existingParticipants={[
+    render(<MatchResultEditor expectedVersion={0} enableScorers defaultScoreA={2} defaultScoreB={0} existingParticipants={[
       ...existingParticipants, { participantId: "player:sub", fullName: "Suplente", rating: 1000, source: "player", initialTeam: "OUT", isSubstitute: true }
     ]} onSubmit={onSubmit} submitLabel="Guardar" />);
     await user.selectOptions(screen.getByRole("combobox", { name: "Equipo de Suplente" }), "A");
@@ -23,7 +23,7 @@ describe("goleadores privados y suplentes", () => {
   it("bloquea autores que superan el marcador y permite goles sin autor", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor enableScorers defaultScoreA={2} defaultScoreB={0} existingParticipants={existingParticipants} onSubmit={onSubmit} submitLabel="Guardar" />);
+    render(<MatchResultEditor expectedVersion={0} enableScorers defaultScoreA={2} defaultScoreB={0} existingParticipants={existingParticipants} onSubmit={onSubmit} submitLabel="Guardar" />);
     await user.click(screen.getByText("Goleadores"));
     const goals = screen.getByRole("spinbutton", { name: "Goles de Jugador 1" });
     await user.type(goals, "3");
@@ -40,7 +40,7 @@ describe("goleadores privados y suplentes", () => {
   it("evita perder goles silenciosamente al sacar a un goleador de la formación", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor enableScorers defaultScoreA={2} defaultScoreB={0} defaultScorers={[{ participantId: "player:player-1", goals: 2 }]} existingParticipants={existingParticipants} onSubmit={onSubmit} submitLabel="Guardar" />);
+    render(<MatchResultEditor expectedVersion={0} enableScorers defaultScoreA={2} defaultScoreB={0} defaultScorers={[{ participantId: "player:player-1", goals: 2 }]} existingParticipants={existingParticipants} onSubmit={onSubmit} submitLabel="Guardar" />);
     await user.click(screen.getByText("Editar formacion"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Equipo de Jugador 1" }), "OUT");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
@@ -55,7 +55,7 @@ describe("goleadores privados y suplentes", () => {
   it("conserva la selección explícita de desventaja aunque un lado tenga más suplentes", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor enableScorers defaultHandicapTeam="A" defaultScoreA={2} defaultScoreB={0} existingParticipants={[
+    render(<MatchResultEditor expectedVersion={0} enableScorers defaultHandicapTeam="A" defaultScoreA={2} defaultScoreB={0} existingParticipants={[
       ...existingParticipants, { participantId: "player:sub", fullName: "Suplente", rating: 1000, source: "player", initialTeam: "A", isSubstitute: true }
     ]} onSubmit={onSubmit} submitLabel="Guardar" />);
     await user.click(screen.getByRole("button", { name: "Guardar" }));
@@ -103,7 +103,7 @@ describe("MatchResultEditor", () => {
   it("abre invitados incompletos y enfoca el campo faltante antes de guardar el acta", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor defaultScoreA={2} defaultScoreB={1} existingParticipants={existingParticipants}
+    render(<MatchResultEditor expectedVersion={0} defaultScoreA={2} defaultScoreB={1} existingParticipants={existingParticipants}
       onSubmit={onSubmit} submitLabel="Guardar resultado" />);
     const summary = screen.getByText("Invitados y reemplazos").closest("summary")!;
     await user.click(summary);
@@ -130,7 +130,7 @@ describe("MatchResultEditor", () => {
   it("rechaza un nivel de invitado sin nombre incluso cuando sólo contiene espacios", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor defaultScoreA={2} defaultScoreB={1} existingParticipants={existingParticipants}
+    render(<MatchResultEditor expectedVersion={0} defaultScoreA={2} defaultScoreB={1} existingParticipants={existingParticipants}
       onSubmit={onSubmit} submitLabel="Guardar resultado" />);
     await user.click(screen.getByText("Invitados y reemplazos").closest("summary")!);
     await user.click(screen.getByRole("button", { name: "Agregar invitado" }));
@@ -146,7 +146,7 @@ describe("MatchResultEditor", () => {
   it("permite guardar cuando una fila de invitado quedó completamente vacía", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
-    render(<MatchResultEditor defaultScoreA={2} defaultScoreB={1} existingParticipants={existingParticipants}
+    render(<MatchResultEditor expectedVersion={0} defaultScoreA={2} defaultScoreB={1} existingParticipants={existingParticipants}
       onSubmit={onSubmit} submitLabel="Guardar resultado" />);
     await user.click(screen.getByText("Invitados y reemplazos").closest("summary")!);
     await user.click(screen.getByRole("button", { name: "Agregar invitado" }));
@@ -167,7 +167,7 @@ describe("MatchResultEditor", () => {
 
   it("identifica los inputs del resultado con el nombre de cada equipo", () => {
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={2}
         defaultScoreB={1}
@@ -187,7 +187,7 @@ describe("MatchResultEditor", () => {
 
   it("muestra quienes integran cada equipo al cargar los goles", () => {
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={2}
         defaultScoreB={1}
@@ -209,7 +209,7 @@ describe("MatchResultEditor", () => {
 
   it("aclara cuando un equipo no tiene jugadores asignados", () => {
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={0}
         defaultScoreB={0}
@@ -232,7 +232,7 @@ describe("MatchResultEditor", () => {
   it("actualiza el payload de lineup, invitados y handicap", async () => {
     const user = userEvent.setup();
     const { container } = render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={0}
         defaultScoreB={0}
@@ -269,7 +269,7 @@ describe("MatchResultEditor", () => {
   it("permite marcar penalizacion opcional por ausencia", async () => {
     const user = userEvent.setup();
     const { container } = render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={0}
         defaultScoreB={0}
@@ -288,7 +288,7 @@ describe("MatchResultEditor", () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes="Nota base"
         defaultScoreA={1}
         defaultScoreB={0}
@@ -333,7 +333,7 @@ describe("MatchResultEditor", () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={3}
         defaultScoreB={1}
@@ -360,7 +360,7 @@ describe("MatchResultEditor", () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={1}
         defaultScoreB={0}
@@ -389,7 +389,7 @@ describe("MatchResultEditor", () => {
   it("permite agregar reemplazos de plantilla al resultado", async () => {
     const user = userEvent.setup();
     const { container } = render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         availablePlayers={[{ id: "player-4", fullName: "Jugador 4", rating: 980 }]}
         defaultNotes=""
         defaultScoreA={0}
@@ -415,7 +415,7 @@ describe("MatchResultEditor", () => {
     const onSubmit = vi.fn().mockRejectedValue(new Error("No se pudo guardar resultado."));
 
     render(
-      <MatchResultEditor
+      <MatchResultEditor expectedVersion={0}
         defaultNotes=""
         defaultScoreA={0}
         defaultScoreB={0}

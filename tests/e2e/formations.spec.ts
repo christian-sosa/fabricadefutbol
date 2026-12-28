@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import { E2E_ORGANIZATION_ID, E2E_PLAYER_IDS } from "./test-data";
+import { submitMatchAction } from "./match-action";
 
 const ORG_SLUG = process.env.E2E_ORG_SLUG ?? "e2e-fabrica";
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL!;
@@ -32,6 +33,27 @@ async function currentPoints(page: Page) {
     .sort((a, b) => a.playerId.localeCompare(b.playerId));
 }
 
+async function saveAndCheckRoster(page: Page, preferred: string, secondary: string) {
+  const previous = new URL(page.url()).searchParams.get("refresh");
+  await page.getByRole("button", { name: "Guardar toda la planilla", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.has("success") && url.searchParams.get("refresh") !== previous);
+  await expect(page.getByRole("status").filter({ hasText: "Se guardaron todos los cambios de la planilla." })).toBeVisible();
+  await expect(page.getByText("La planilla está guardada.", { exact: true })).toBeVisible();
+  const editor = page.locator(`[data-roster-player="${E2E_PLAYER_IDS[0]}"]`);
+  await expect(editor.locator('select[name="preferredPosition"]')).toHaveValue(preferred);
+  await expect(editor.locator('select[name="secondaryPosition"]')).toHaveValue(secondary);
+  // Una pestaña nueva comparte la sesión, pero no el borrador local de la planilla.
+  const reader = await page.context().newPage();
+  try {
+    await reader.goto(`/admin/players?org=${ORG_SLUG}&view=edit`);
+    const row = reader.locator(`[data-roster-player="${E2E_PLAYER_IDS[0]}"]`);
+    await expect(row.locator('select[name="preferredPosition"]')).toHaveValue(preferred);
+    await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue(secondary);
+  } finally {
+    await reader.close();
+  }
+}
+
 test("guarda posiciones opcionales en la planilla sin cambiar puntos a 320px", async ({ page }) => {
   await login(page);
   const pointsBefore = await currentPoints(page);
@@ -46,20 +68,13 @@ test("guarda posiciones opcionales en la planilla sin cambiar puntos a 320px", a
   await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue("");
   await row.locator('select[name="preferredPosition"]').selectOption("DEF");
   await row.locator('select[name="secondaryPosition"]').selectOption("MID");
-  await page.getByRole("button", { name: "Guardar toda la planilla", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Se guardaron todos los cambios de la planilla." })).toBeVisible();
-  await page.reload();
-  await expect(row.locator('select[name="preferredPosition"]')).toHaveValue("DEF");
-  await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue("MID");
+  await saveAndCheckRoster(page, "DEF", "MID");
   await expectNoHorizontalOverflow(page);
   expect(await currentPoints(page)).toEqual(pointsBefore);
   await row.locator('select[name="secondaryPosition"]').selectOption("");
   await row.locator('select[name="preferredPosition"]').selectOption("");
-  await page.getByRole("button", { name: "Guardar toda la planilla", exact: true }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Se guardaron todos los cambios de la planilla." })).toBeVisible();
-  await page.reload();
-  await expect(row.locator('select[name="preferredPosition"]')).toHaveValue("");
-  await expect(row.locator('select[name="secondaryPosition"]')).toHaveValue("");
+  await saveAndCheckRoster(page, "", "");
+  expect(await currentPoints(page)).toEqual(pointsBefore);
 });
 
 async function placeTeamPlayers(region: Locator, teamLabel: string, expectedPlayers: number, automaticallyFilled = false) {
@@ -133,7 +148,7 @@ for (const scenario of [
       await page.getByRole("textbox", { name: `Nombre del invitado ${index + 1}`, exact: true }).fill(name);
       await page.getByRole("combobox", { name: `Nivel de ${name}`, exact: true }).selectOption(String(index % 7 + 1));
     }
-    await page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click();
+    await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }), "crear");
     await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
     const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
     const main = page.getByRole("main");
@@ -149,7 +164,7 @@ for (const scenario of [
     await page.getByText("Personalizar nombres (opcional)", { exact: true }).first().click();
     await page.getByLabel("Nombre del primer equipo", { exact: true }).first().fill(teamA);
     await page.getByLabel("Nombre del segundo equipo", { exact: true }).first().fill(teamB);
-    await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+    await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
     await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === ORG_SLUG);
     await expect(page.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..").getByRole("listitem")).toHaveCount(scenario.size * 2);
     await page.goto(`/admin/matches/${matchId}?org=${ORG_SLUG}`);
@@ -186,7 +201,7 @@ for (const scenario of [
       positionsA = await pitch.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     }
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: "Guardar formaciones", exact: true }).click();
+    await submitMatchAction(page.getByRole("button", { name: "Guardar formaciones", exact: true }), "guardar formación");
     await expect(page.getByRole("status").filter({ hasText: "Formaciones guardadas. El enlace compartido ya muestra las canchas." })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("combobox", { name: `Esquema de ${teamA}`, exact: true })).toHaveValue(scenario.schemeA);

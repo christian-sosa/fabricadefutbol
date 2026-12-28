@@ -50,7 +50,7 @@ type MatchResultEditorProps = {
   onSubmit?: (payload: MatchResultInput) => Promise<void>;
   existingParticipants: ExistingParticipant[];
   availablePlayers?: ReplacementPlayerOption[];
-  expectedVersion?: number;
+  expectedVersion: number;
   defaultAbsencePenaltyParticipantIds?: string[];
   defaultHandicapTeam?: TeamSide | null;
   defaultScoreA: number;
@@ -73,7 +73,7 @@ export function MatchResultEditor({
   onSubmit,
   existingParticipants,
   availablePlayers = EMPTY_AVAILABLE_PLAYERS,
-  expectedVersion = 0,
+  expectedVersion,
   defaultAbsencePenaltyParticipantIds = [],
   defaultHandicapTeam = null,
   defaultScoreA,

@@ -9,7 +9,7 @@ type MatchPlayerStatsRow = Database["public"]["Tables"]["match_player_stats"]["R
 type MatchOutcome = "W" | "D" | "L";
 
 export type MatchWithTeams = {
-  match: MatchRow;
+  match: Pick<MatchRow, "id" | "organization_id" | "scheduled_at" | "status"> & Partial<MatchRow>;
   result: MatchResultRow | null;
   teamAPlayerIds: string[];
   teamBPlayerIds: string[];

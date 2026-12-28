@@ -469,7 +469,7 @@ export async function saveMatchResult(params: {
   const { data, error } = await params.supabase.rpc("save_group_match_result", {
     p_match_id: params.matchId,
     p_organization_id: params.organizationId,
-    p_expected_version: resultInput.expectedVersion ?? 0,
+    p_expected_version: resultInput.expectedVersion,
     p_input: JSON.parse(JSON.stringify(resultInput)),
     p_finish: true
   });

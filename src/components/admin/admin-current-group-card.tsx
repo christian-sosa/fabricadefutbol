@@ -11,9 +11,24 @@ type AdminCurrentGroupCardProps = {
     slug: string;
   };
   titleAs?: "h1" | "h2";
+  compact?: boolean;
 };
 
-export function AdminCurrentGroupCard({ admin, organization, titleAs: Title = "h2" }: AdminCurrentGroupCardProps) {
+export function AdminCurrentGroupCard({ admin, organization, titleAs: Title = "h2", compact = false }: AdminCurrentGroupCardProps) {
+  if (compact) {
+    return (
+      <div className="overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/80">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 px-4 py-2">
+          <Title className="min-w-0 break-words text-lg font-bold text-white">{organization.name}</Title>
+          <div className="flex flex-wrap gap-x-4 text-sm font-semibold text-emerald-300">
+            {admin.isSuperAdmin ? <Link className="inline-flex min-h-11 items-center" href="/admin/super">Super Admin</Link> : null}
+            <Link className="inline-flex min-h-11 items-center" href="/admin?view=groups">Cambiar grupo</Link>
+          </div>
+        </div>
+        <AdminSubnav />
+      </div>
+    );
+  }
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/80">
       <div className="bg-gradient-to-br from-emerald-500/10 via-transparent to-transparent p-5 sm:p-6">

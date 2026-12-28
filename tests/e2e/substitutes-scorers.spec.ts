@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import { E2E_ORGANIZATION_ID, E2E_PLAYER_IDS } from "./test-data";
+import { submitMatchAction } from "./match-action";
 
 const org = process.env.E2E_ORG_SLUG ?? "e2e-fabrica";
 async function points(page: Page) {
@@ -41,11 +42,11 @@ test("F9: suplentes, puntos y goleadores privados persisten y se pueden corregir
   await page.screenshot({ path: testInfo.outputPath("new-match-substitute-picker.png"), fullPage: true });
   await page.getByRole("combobox", { name: `Rol de ${substituteName}`, exact: true }).selectOption("A");
   await page.getByRole("combobox", { name: "Rol de E2E Suplentes Invitado 10", exact: true }).selectOption("substitute");
-  await page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click();
+  await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }), "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
   await expect(page.getByRole("heading", { name: "Banco de suplentes", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}`);
   await page.goto(`/admin/matches/${matchId}/result?org=${org}`);
   await page.getByRole("combobox", { name: "Equipo de E2E Suplentes Invitado 10", exact: true }).selectOption("B");
@@ -55,7 +56,14 @@ test("F9: suplentes, puntos y goleadores privados persisten y se pueden corregir
   await page.getByRole("spinbutton", { name: `Goles de ${substituteName}`, exact: true }).fill("1");
   await page.getByRole("spinbutton", { name: "Goles de E2E Suplentes Invitado 10", exact: true }).fill("1");
   await page.screenshot({ path: testInfo.outputPath("result-substitutes-scorers.png"), fullPage: true });
-  await page.getByRole("button", { name: "Guardar resultado y finalizar", exact: true }).click();
+  const [save] = await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "PATCH" &&
+      new URL(response.url()).pathname === `/api/admin/organizations/${E2E_ORGANIZATION_ID}/matches/${matchId}/result`,
+    { timeout: 30_000 }),
+    page.getByRole("button", { name: "Guardar resultado y finalizar", exact: true }).click()
+  ]);
+  expect(save.ok()).toBe(true);
+  expect(await save.json()).toMatchObject({ success: true, matchId, firstFinished: true });
   await expect(page).toHaveURL((url) => url.pathname === "/admin/matches" && url.searchParams.has("success"));
   expect(await points(page)).toBe(before + 10);
 
@@ -83,10 +91,10 @@ test("F9: suplentes, puntos y goleadores privados persisten y se pueden corregir
     await page.getByRole("textbox", { name: `Nombre del invitado ${index}`, exact: true }).fill(`E2E Historial Invitado ${index}`);
     await page.getByRole("combobox", { name: `Nivel de E2E Historial Invitado ${index}`, exact: true }).selectOption("3");
   }
-  await page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click();
+  await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }), "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const unrecordedMatchId = new URL(page.url()).pathname.split("/").at(-1)!;
-  await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${unrecordedMatchId}`);
   await page.goto(`/admin/matches/${unrecordedMatchId}/result?org=${org}`);
   await page.locator('input[name="scoreA"]').fill("1");

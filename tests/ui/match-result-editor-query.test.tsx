@@ -34,6 +34,7 @@ describe("MatchResultEditorQuery", () => {
 
     render(
       <MatchResultEditorQuery
+        expectedVersion={7}
         defaultNotes=""
         defaultScoreA={3}
         defaultScoreB={2}
@@ -63,7 +64,7 @@ describe("MatchResultEditorQuery", () => {
     await user.click(screen.getByRole("button", { name: "Guardar resultado y finalizar" }));
 
     await waitFor(() => {
-      expect(mutateAsyncMock).toHaveBeenCalled();
+      expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 7 }));
       expect(routerPushMock).toHaveBeenCalledWith(successRedirectHref);
     });
   });

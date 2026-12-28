@@ -1,7 +1,6 @@
 import Link from "next/link";
 
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { getNextConfirmedMatch, getPastPendingResultMatch } from "@/lib/admin-pending-match";
 import { formatMatchModality } from "@/lib/constants";
 import { formatMatchDateTime } from "@/lib/match-datetime";
 import { withOrgQuery } from "@/lib/org";
@@ -23,16 +22,19 @@ const statusLabels: Record<MatchStatus, string> = {
 
 export function AdminMatchOverview({
   canWrite,
+  draftMatch,
   matches,
-  organizationSlug
+  nextMatch,
+  organizationSlug,
+  pendingResult
 }: {
   canWrite: boolean;
+  draftMatch: OverviewMatch | null;
   matches: OverviewMatch[];
+  nextMatch: OverviewMatch | null;
   organizationSlug: string;
+  pendingResult: OverviewMatch | null;
 }) {
-  const pendingResult = getPastPendingResultMatch(matches);
-  const nextMatch = getNextConfirmedMatch(matches);
-
   return (
     <Card className="rounded-2xl p-5 sm:p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -57,8 +59,15 @@ export function AdminMatchOverview({
 
       {nextMatch ? <Link className="mt-4 flex flex-col gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-4" href={withOrgQuery(`/admin/matches/${nextMatch.id}`, organizationSlug)}>
         <span className="text-sm font-semibold text-emerald-100">Próximo partido confirmado</span>
-        <span className="text-xs text-emerald-100/75">{formatMatchDateTime(nextMatch.scheduled_at)} · {formatMatchModality(nextMatch.modality)} · Revisá y compartí los equipos; cargá el resultado después de jugar.</span>
+        <span className="text-xs text-emerald-100/75">{formatMatchDateTime(nextMatch.scheduled_at)} · {formatMatchModality(nextMatch.modality)} · Revisá y compartí los equipos. Cargá el resultado después de jugar.</span>
       </Link> : null}
+
+      {draftMatch && canWrite ? (
+        <Link className="mt-4 flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700 px-4 py-3 hover:bg-slate-800/60" href={withOrgQuery(`/admin/matches/${draftMatch.id}`, organizationSlug)}>
+          <span className="text-sm font-semibold text-slate-100">Retomar borrador →</span>
+          <span className="text-xs text-slate-300">{formatMatchDateTime(draftMatch.scheduled_at)} · {formatMatchModality(draftMatch.modality)}</span>
+        </Link>
+      ) : null}
 
       <div className="mt-6 flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold text-slate-200">Partidos recientes</h3>

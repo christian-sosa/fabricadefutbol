@@ -3,36 +3,66 @@ import { request as http } from "@playwright/test";
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import type { OrganizationStandingsResponse, UpdateMatchResultResponse } from "../../src/lib/query/types";
 import { test, expect } from "./disposable-fixture";
+import { submitMatchAction } from "./match-action";
 
-test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resultado sin duplicar puntos ni figura", async ({ page, context, browser, isMobile, disposableAdmin }) => {
+test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resultado sin duplicar puntos ni figura", async ({ page, context, browser, isMobile, disposableAdmin }, testInfo) => {
   test.setTimeout(180_000);
   const { client, userId } = disposableAdmin;
   const group = await disposableAdmin.createGroupWithUi(page);
 
+  await expect(page.getByRole("heading", { name: "Cargá jugadores", exact: true })).toBeVisible();
   await page.goto(`/admin/new?org=${group.slug}`);
   await expect(page.getByRole("button", { name: "Crear grupo", exact: true })).toBeDisabled();
   await expect(page.getByRole("link", { name: "Solicitar otro grupo", exact: true })).toBeVisible();
 
   const names = Array.from({ length: 10 }, (_, index) => `E2E Alta Jugador ${String(index + 1).padStart(2, "0")}`);
-  await page.goto(`/admin/players?org=${group.slug}&view=new`);
-  await page.getByLabel("Nombres de jugadores, uno por línea", { exact: true }).fill(names.join("\n"));
+  await page.getByRole("link", { name: "Volver", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/admin" && url.searchParams.get("org") === group.slug);
+  const modality = page.getByRole("combobox", { name: "¿Cuántos juegan?", exact: true });
+  await modality.focus();
+  await modality.selectOption("5v5");
+  await expect(page).toHaveURL((url) => url.searchParams.get("modality") === "5v5" && url.searchParams.get("org") === group.slug);
+  await expect(page.getByText(/Para jugar 5 vs 5 necesitás 10 jugadores/)).toBeVisible();
+  await expect(modality).toBeFocused();
+  const continueToPlayers = page.getByRole("link", { name: "Continuar: cargar jugadores", exact: true });
+  await expect(continueToPlayers).toHaveAttribute("href", `/admin/players?view=new&modality=5v5&org=${group.slug}`);
+  await page.screenshot({ path: testInfo.outputPath("alta-paso.png"), animations: "disabled" });
+  await continueToPlayers.click();
+  await expect(page.getByRole("heading", { name: "Cargá tus primeros jugadores" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Editar planilla", exact: true })).toHaveCount(0);
+  const list = [...names, names[0]].map((name, index) => `${index + 1}. ${name}`).join("\n");
+  await page.getByLabel("Nombres de jugadores, uno por línea", { exact: true }).fill(list);
+  await expect(page.getByRole("status", { name: "Vista previa de la lista" })).toHaveText("10 jugadores nuevos · 1 repetido");
+  await page.screenshot({ path: testInfo.outputPath("alta-lista.png"), animations: "disabled" });
   await page.getByRole("button", { name: "Cargar lista de jugadores", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "10 jugadores cargados." })).toBeVisible();
   await page.reload();
   await expect(page.locator("[data-roster-player]")).toHaveCount(10);
+  await page.screenshot({ path: testInfo.outputPath("alta-plantel.png"), animations: "disabled" });
   const roster = await client.from("players").select("id, full_name, current_rating").eq("organization_id", group.id).order("full_name").throwOnError();
   expect(roster.data?.map(({ full_name }) => full_name)).toEqual(names);
   expect(roster.data?.map(({ current_rating }) => Number(current_rating))).toEqual(Array(10).fill(1000));
 
-  await page.goto(`/admin/matches/new?org=${group.slug}`);
+  await page.getByRole("link", { name: "Armar partido", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/admin/matches/new" && url.searchParams.get("org") === group.slug);
+  await expect(page.getByRole("combobox", { name: "Modalidad", exact: true })).toHaveValue("5v5");
   await page.locator('input[name="scheduledDate"]').fill(getCurrentMatchDateInput());
   await page.locator('input[name="scheduledTime"]').fill("20:00");
-  await page.getByRole("combobox", { name: "Modalidad", exact: true }).selectOption("5v5");
   for (const player of roster.data!) await page.locator(`input[name="playerIds"][value="${player.id}"]`).check();
-  await page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click();
+  const generate = page.getByRole("button", { name: "Crear partido y generar equipos", exact: true });
+  const manual = page.getByRole("button", { name: "Crear partido con equipos manuales", exact: true });
+  await page.getByRole("button", { name: "Armar equipos yo mismo", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Armado manual de equipos" })).toBeFocused();
+  await expect(generate).toHaveCount(0);
+  await expect(manual).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath("alta-manual.png"), animations: "disabled" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  await page.getByRole("button", { name: "Volver al armado automático" }).click();
+  await expect(manual).toHaveCount(0);
+  await submitMatchAction(generate, "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
-  await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === group.slug);
 
   await page.evaluate(() => {
