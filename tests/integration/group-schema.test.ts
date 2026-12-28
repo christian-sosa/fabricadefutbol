@@ -85,10 +85,17 @@ describe.skipIf(!privateSqlAvailable(source))("groups database and RLS", () => {
   it("limits active rosters to thirty, frees a retired slot and rejects reactivation over capacity", async () => {
     await db.exec(`insert into app_prod.players(id,organization_id,full_name,initial_rank) values ${Array.from({length:29},(_,n)=>`('${id(100+n)}','${id(10)}','Extra ${n}',${n+2})`).join(",")};
       insert into app_prod.players(id,organization_id,full_name,initial_rank,active) values('${id(200)}','${id(10)}','Retired',31,false);
+      update app_prod_private.organization_player_limits set player_archive_enabled=true where organization_id='${id(10)}';
       select set_config('test.uid','${id(1)}',false); set role authenticated;`);
+    // Activar el archivo en un grupo de prueba con cupo no debe darle plazas adicionales.
+    const membership = (player: number, archived: boolean) => db.query(`select app_prod.set_group_player_archived(
+      '${id(10)}','${id(player)}',${archived},(select updated_at from app_prod.players where id='${id(player)}')) as changed`);
     await expect(db.exec(`insert into app_prod.players(organization_id,full_name,initial_rank) values('${id(10)}','Over capacity',32)`)).rejects.toThrow(/30/);
-    await expect(db.exec(`update app_prod.players set active=true where id='${id(200)}'`)).rejects.toThrow(/30/);
-    await db.exec(`update app_prod.players set active=false where id='${id(20)}'; update app_prod.players set active=true where id='${id(200)}'; reset role;`);
+    await expect(db.exec(`update app_prod.players set active=true where id='${id(200)}'`)).rejects.toMatchObject({code:"42501"});
+    await expect(membership(200, false)).rejects.toThrow(/30/);
+    expect((await membership(20, true)).rows).toEqual([{changed:true}]);
+    expect((await membership(200, false)).rows).toEqual([{changed:true}]);
+    await db.exec("reset role");
     expect((await db.query(`select count(*)::int as active_count from app_prod.players where organization_id='${id(10)}' and active`)).rows).toEqual([{active_count:30}]);
     expect((await db.query(`select count(*)::int as active_count from app_prod.players where organization_id='${id(11)}' and active`)).rows).toEqual([{active_count:1}]);
   });
