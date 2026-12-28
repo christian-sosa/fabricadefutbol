@@ -16,7 +16,9 @@ describe("alta de grupo", () => {
     mocks.create.mockResolvedValue({ error: "No pudimos confirmar el alta. Intentá de nuevo." });
     render(await NewOrganizationPage({ searchParams: Promise.resolve({}) }));
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "Nombre del nuevo grupo" }), "Los viernes");
+    const name = screen.getByLabelText("Nombre del nuevo grupo");
+    expect(name).toHaveAccessibleDescription(/3 a 80 caracteres.*catálogo público/);
+    await user.type(name, "Los viernes");
     await user.click(screen.getByRole("button", { name: "Crear grupo" }));
     await screen.findByRole("alert");
     const first = mocks.create.mock.calls[0][0] as FormData;

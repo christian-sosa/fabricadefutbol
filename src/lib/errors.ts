@@ -35,8 +35,11 @@ export function mapSupabaseError(error: unknown, fallback = "Ocurrio un error in
       return "No se puede completar la operacion por una dependencia entre tablas.";
     case "23502":
       return "Falta completar un campo obligatorio.";
-    case "23514":
+    case "23514": {
+      const limit = /^Cada grupo admite un m[áa]ximo de (\d+) jugadores activos\.?$/i.exec(rawMessage)?.[1];
+      if (limit) return `Este grupo admite hasta ${limit} jugadores activos. Revisá la lista o liberá lugares en el plantel.`;
       return "Los datos enviados no cumplen una regla de validacion.";
+    }
     case "42501":
     case "PGRST301":
       return "No tenes permisos para realizar esta accion.";

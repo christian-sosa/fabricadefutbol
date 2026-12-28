@@ -63,6 +63,46 @@ describe("planilla de jugadores", () => {
     expect(screen.getByRole("combobox", { name: "Nivel de habilidad" })).toHaveValue("5");
   });
 
+  it("anticipa altas, repetidos y jugadores existentes sin modificar la lista pegada", async () => {
+    const user = userEvent.setup();
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "new" }) }));
+    const list = screen.getByRole("textbox", { name: "Nombres de jugadores, uno por línea" });
+    const submit = screen.getByRole("button", { name: "Cargar lista de jugadores" });
+    await user.click(list);
+    const names = "1. Nico López\n2) ANA PÉREZ\n\nnico lópez\n4- Sofía Ruiz";
+    await user.paste(names);
+    const preview = screen.getByRole("status", { name: "Vista previa de la lista" });
+    expect(preview).toHaveTextContent("2 jugadores nuevos");
+    expect(preview).toHaveTextContent("1 repetido");
+    expect(preview).toHaveTextContent("1 ya registrado");
+    expect(list).toHaveValue(names);
+    expect(submit).toBeEnabled();
+    await user.type(list, "{enter}X");
+    expect(list).toHaveAccessibleDescription(/línea 6/i);
+    expect(submit).toBeDisabled();
+    await user.type(list, "avi");
+    expect(preview).toHaveTextContent("3 jugadores nuevos");
+    expect(submit).toBeEnabled();
+    await user.clear(list);
+    await user.paste("ANA PÉREZ");
+    expect(preview).toHaveTextContent("ya están en el grupo");
+    expect(submit).toBeDisabled();
+    await user.type(list, "{enter}Dani");
+    expect(preview).toHaveTextContent("1 jugador nuevo");
+    expect(submit).toBeEnabled();
+  });
+
+  it("permite ajustar los niveles sin perder la modalidad elegida después del alta", async () => {
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({
+      from: "list", view: "edit", success: "2 jugadores cargados.", modality: "5v5"
+    }) }));
+    expect(screen.getByRole("link", { name: "Armar partido" })).toHaveAttribute("href", "/admin/matches/new?modality=5v5&org=viernes");
+    const form = screen.getByRole("button", { name: "Guardar toda la planilla" }).closest("form")!;
+    const data = new FormData(form);
+    expect(data.get("modality")).toBe("5v5");
+    expect(data.get("from")).toBe("list");
+  });
+
   it("refresca rankings recientes del grupo, incluida otra temporada, antes de terminar el guardado", async () => {
     const user = userEvent.setup();
     const currentKey = organizationQueryKeys.standings("org-1");

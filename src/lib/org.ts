@@ -51,7 +51,8 @@ function slugifyName(value: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .replace(/-{2,}/g, "-")
-    .slice(0, 50);
+    .slice(0, 50)
+    .replace(/-$/, "");
 }
 
 export function slugifyOrganizationName(value: string) {

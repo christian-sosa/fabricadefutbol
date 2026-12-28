@@ -7,9 +7,13 @@ const sharedCoverage = {
   provider: "v8" as const,
   reporter: ["text", "html", "json-summary"],
   reportsDirectory: "coverage",
+  // Vitest reads these literal paths as globs. Escape Next.js route groups.
   include: [
     "src/lib/domain/team-generator.ts",
     "src/lib/domain/player-positions.ts",
+    "src/lib/domain/player-name-list.ts",
+    "src/components/admin/group-name-field.tsx",
+    "src/app/admin/(panel)/players/bulk-create-form.tsx",
     "src/lib/domain/match-formation.ts",
     "src/lib/domain/rating.ts",
     "src/lib/rate-limit.ts",
@@ -31,7 +35,7 @@ const sharedCoverage = {
     "src/app/api/player-photo/[id]/route.ts",
     "src/components/admin/new-match-form.tsx",
     "src/components/admin/match-result-editor.tsx"
-  ],
+  ].map((file) => file.replaceAll("(", "[(]").replaceAll(")", "[)]")),
   thresholds: {
     lines: 65,
     functions: 65,

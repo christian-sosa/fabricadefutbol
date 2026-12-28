@@ -7,7 +7,7 @@ describe("lista rápida de jugadores", () => {
   });
   it("rechaza entradas incompletas o demasiado grandes antes de escribir", () => {
     expect(() => parsePlayerNameList("  ")).toThrow();
-    expect(() => parsePlayerNameList("Juan\nA")).toThrow();
+    expect(() => parsePlayerNameList("Juan\n\n2. A")).toThrow(/línea 3/i);
     expect(() => parsePlayerNameList(Array.from({ length: 61 }, (_, index) => `Jugador ${index}`).join("\n"))).toThrow();
   });
 });

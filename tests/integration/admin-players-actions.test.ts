@@ -292,6 +292,23 @@ describe("admin players actions", () => {
     expect((await bulkCreatePlayersAction({ error: null }, form)).error).toBeTruthy();
     expect(fake.table("players")).toHaveLength(0);
   });
+  it("informa el cupo que rechazó la base sin atribuirlo a otro administrador", async () => {
+    const fake = createFakeSupabase({ players: [] });
+    const insert = vi.fn().mockResolvedValue({
+      error: { code: "23514", message: "Cada grupo admite un maximo de 30 jugadores activos." }
+    });
+    createSupabaseServerClientMock.mockResolvedValue({
+      from: () => Object.assign(fake.client.from("players"), { insert })
+    });
+    const form = new FormData();
+    form.set("organizationId", organizationId);
+    form.set("names", "Ana Pérez\nMartín Díaz");
+    const { error } = await bulkCreatePlayersAction({ error: null }, form);
+    expect(insert).toHaveBeenCalledOnce();
+    expect(error).toContain("30 jugadores activos");
+    expect(error).not.toMatch(/otro admin/i);
+    expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
+  });
   it("permite guardar la planilla sin editar rendimiento", async () => {
     const organizationId = "00000000-0000-4000-8000-000000000001";
     const playerId = "00000000-0000-4000-8000-000000000002";
@@ -317,9 +334,11 @@ describe("admin players actions", () => {
     formData.append("playerId", playerId);
     formData.append("fullName", "Juan Perez actualizado");
     formData.append("skillLevel", "7");
+    formData.set("from", "list");
+    formData.set("modality", "5v5");
 
     await expect(bulkUpdatePlayersAction(formData)).rejects.toMatchObject({
-      digest: expect.stringContaining("/admin/players?org=la-banda")
+      digest: expect.stringMatching(/\/admin\/players\?org=la-banda&success=.*&from=list&modality=5v5/)
     });
 
     expect(fake.find("players", (row) => row.id === playerId)).toMatchObject({

@@ -19,7 +19,7 @@ import { OrganizationImage } from "@/components/groups/organization-image";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { ConfirmSubmitButton } from "@/components/ui/confirm-submit-button";
-import { Input } from "@/components/ui/input";
+import { GroupNameField } from "@/components/admin/group-name-field";
 import {
   getAdminOrganizationContext,
   getAdminOrganizationCreationAccess,
@@ -140,9 +140,11 @@ function AdminOnboardingCard({
   const steps = [
     {
       title: "Cargá jugadores",
-      description: `${dashboardData.playersCount} de ${requiredPlayers} jugadores para ${selectedModality}. Podés ajustar los niveles después.`,
+      description: dashboardData.playersCount === 0
+        ? `Pegá tu lista de WhatsApp. Para jugar ${selectedModality.replace("v", " vs ")} necesitás ${requiredPlayers} jugadores. Podés sumar invitados al armar el partido.`
+        : `${dashboardData.playersCount} de ${requiredPlayers} jugadores para ${selectedModality}. Podés ajustar los niveles después.`,
       done: dashboardData.playersCount >= requiredPlayers || totalMatches > 0,
-      href: withOrgQuery("/admin/players?view=new", organizationSlug),
+      href: withOrgQuery(`/admin/players?view=new&modality=${selectedModality}`, organizationSlug),
       cta: "Ir a jugadores"
     },
     {
@@ -192,7 +194,7 @@ function AdminOnboardingCard({
         eventName={GROWTH_EVENTS.ctaClicked}
         eventProperties={{ cta: nextStep.cta, source: "admin_onboarding" }}
         href={nextStep.href}
-      >Continuar: {nextStep.title.toLocaleLowerCase("es")}</TrackedLink> : null}
+      >Continuar: {nextStep === steps[0] ? "cargar jugadores" : nextStep.title.toLocaleLowerCase("es")}</TrackedLink> : null}
 
       <form className="mt-4 flex flex-wrap items-center gap-2" action="/admin">
         <input name="org" type="hidden" value={organizationSlug} />
@@ -255,17 +257,17 @@ export default async function AdminDashboardPage({
       <Card className="rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">Tu espacio de trabajo</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">{organizations.length ? "Tu espacio de trabajo" : "Grupo gratis"}</p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-white">{organizations.length ? "Tus grupos" : "Creá tu primer grupo"}</h1>
-            <CardDescription className="mt-2 max-w-2xl">{organizations.length ? "Elegí el grupo que querés administrar. Cada uno tiene sus jugadores, partidos e historial." : "Empezá por el nombre. Después podés pegar la lista de jugadores y armar el primer partido."}</CardDescription>
+            <CardDescription className="mt-2 max-w-2xl text-slate-300">{organizations.length ? "Elegí el grupo que querés administrar. Cada uno tiene sus jugadores, partidos e historial." : "Elegí un nombre. Después pegá la lista de WhatsApp y armá los equipos. Los jugadores no necesitan registrarse."}</CardDescription>
           </div>
           {organizations.length && creationAccess.canCreateOrganization ? <Link className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 text-sm font-semibold text-emerald-200" href="/admin/new">+ Nuevo grupo</Link> : null}
         </div>
         {organizations.length ? <div className="mt-6"><AdminGroupDirectory organizations={organizations} /></div> :
-          <ActionForm action={createOrganizationFormAction} className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <ActionForm action={createOrganizationFormAction} className="mt-5 max-w-xl space-y-4">
             <input name="organizationId" type="hidden" value={newOrganizationId} />
-            <Input aria-label="Nombre del grupo" name="name" placeholder="Nombre del grupo" required />
-            <FormSubmitButton disabled={!creationAccess.canCreateOrganization} pendingLabel="Creando grupo…">Crear grupo gratis</FormSubmitButton>
+            <GroupNameField disabled={!creationAccess.canCreateOrganization} label="Nombre del grupo" />
+            <FormSubmitButton className="w-full sm:w-auto" disabled={!creationAccess.canCreateOrganization} pendingLabel="Creando grupo…">Crear grupo gratis</FormSubmitButton>
           </ActionForm>}
         {!creationAccess.canCreateOrganization ? <Link className="mt-4 block text-sm text-emerald-300 underline" href="/feedback?intent=multiple_groups">Necesito administrar otro grupo</Link> : null}
       </Card>
@@ -291,7 +293,7 @@ export default async function AdminDashboardPage({
         success={resolvedSearchParams.success}
       />
 
-      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} titleAs="h1" />
+      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} titleAs="h1" compact={dashboardData.playersCount === 0 && dashboardData.latestMatches.length === 0} />
 
       <AdminOnboardingCard
         canWrite={canWriteSelectedOrganization}

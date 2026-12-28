@@ -41,6 +41,7 @@ describe("org helpers", () => {
   });
 
   it("slugifica nombres con acentos y basura", () => {
+    expect(slugifyOrganizationName(`${"a".repeat(49)} viernes`)).toBe("a".repeat(49));
     expect(slugifyOrganizationName("  La Fabrica del Futbol!!!  ")).toBe("la-fabrica-del-futbol");
     expect(slugifyOrganizationName("Club Atletico San Martin y Compania Limitada")).toBe(
       "club-atletico-san-martin-y-compania-limitada"
