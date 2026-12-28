@@ -15,11 +15,11 @@ import { buildMatchHistoryHref, parseMatchHistoryPage, parseMatchHistorySeason }
 import { withShareTracking } from "@/lib/growth";
 import { withOrgQuery } from "@/lib/org";
 import { buildAbsolutePublicUrl } from "@/lib/public-url";
-import { getMatchDetails, type PublicMatchSubstitute } from "@/lib/queries/public";
+import { getMatchDetails, getViewerAdminOrganizations, type PublicMatchSubstitute } from "@/lib/queries/public";
 import { resolveMatchTeamLabels } from "@/lib/team-labels";
 import { formatRendimiento } from "@/lib/utils";
 import { FormationPitch } from "@/components/matches/formation-pitch";
-import { readMatchFormation, toFormationPlayers } from "@/lib/domain/match-formation";
+import { readMatchFormation, supportsMatchFormation, toFormationPlayers } from "@/lib/domain/match-formation";
 import { buildPublicMetadata } from "@/lib/seo";
 
 export async function generateMetadata({
@@ -55,6 +55,10 @@ export default async function MatchDetailPage({
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
   const details = await getMatchDetails(id, resolvedSearchParams.org);
   if (!details) notFound();
+  // The public match and share link stay usable if the optional admin lookup fails.
+  const managedGroup = details.match.status === "confirmed" && supportsMatchFormation(details.match.modality)
+    ? (await getViewerAdminOrganizations().catch(() => [])).find(group => group.id === details.match.organization_id)
+    : undefined;
   const publicMatchPath = withOrgQuery(`/matches/${id}`, resolvedSearchParams.org);
   const publicMatchUrl = buildAbsolutePublicUrl(withShareTracking(publicMatchPath, "match"));
   const teamLabels = resolveMatchTeamLabels(details.match);
@@ -96,13 +100,24 @@ export default async function MatchDetailPage({
             {details.match.location ? <p className="mt-1 text-sm text-slate-400">{details.match.location}</p> : null}
           </div>
           {details.match.status === "confirmed" ? (
-            <WhatsAppShareButton
-              className="w-full sm:w-auto"
-              matchUrl={publicMatchUrl}
-              teamAName={teamLabels.teamA}
-              teamBName={teamLabels.teamB}
-              substitutes={[...substitutes, ...formationExtras].map((player) => ({ name: player.full_name, team: player.team }))}
-            />
+            <div className="flex flex-wrap gap-2">
+              {managedGroup && (
+                <Link
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-slate-600 px-3 text-sm font-semibold text-slate-100 hover:border-emerald-400 sm:w-auto"
+                  href={`${withOrgQuery(`/admin/matches/${id}`, managedGroup.slug)}#formaciones`}
+                  prefetch={false}
+                >
+                  {formation ? "Editar formación" : "Armar formación"}
+                </Link>
+              )}
+              <WhatsAppShareButton
+                className="w-full sm:w-auto"
+                matchUrl={publicMatchUrl}
+                teamAName={teamLabels.teamA}
+                teamBName={teamLabels.teamB}
+                substitutes={[...substitutes, ...formationExtras].map((player) => ({ name: player.full_name, team: player.team }))}
+              />
+            </div>
           ) : null}
         </div>
         <div aria-label={details.result ? `${teamLabels.teamA} ${details.result.score_a}, ${teamLabels.teamB} ${details.result.score_b}` : `${teamLabels.teamA} contra ${teamLabels.teamB}`} className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 text-center sm:gap-6" role="group">

@@ -160,7 +160,7 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   const matchId = page.url().match(/\/admin\/matches\/([^?]+)/)?.[1];
   expect(matchId).toBeTruthy();
 
-  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion" }).first(), "confirmar");
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción" }).first(), "confirmar");
   await expectGroupPath(page, `/matches/${matchId}`);
   await expect(page.getByText("Resultado pendiente.")).toBeVisible();
 
@@ -315,7 +315,7 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const laterMatchId = page.url().match(/\/admin\/matches\/([^?]+)/)?.[1];
   expect(laterMatchId).not.toBe(matchId);
-  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion" }).first(), "confirmar");
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción" }).first(), "confirmar");
   await expectGroupPath(page, `/matches/${laterMatchId}`);
   await page.goto(`/admin/matches/${laterMatchId}/result?org=${ORG_SLUG}`);
   const laterTeams = await confirmedPlayerTeams(page);

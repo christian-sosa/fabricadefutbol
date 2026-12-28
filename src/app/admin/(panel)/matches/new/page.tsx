@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { AdminCurrentGroupCard } from "@/components/admin/admin-current-group-card";
 import { NewMatchForm, type NewMatchDefaults } from "@/components/admin/new-match-form";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Card, CardDescription } from "@/components/ui/card";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
 import { getCurrentMatchDateInput, getCurrentMatchDateTimeIso, matchIsoToTimeInput } from "@/lib/match-datetime";
 import { getNextWeeklyMatchDate } from "@/lib/repeat-match";
@@ -86,13 +86,12 @@ export default async function NewMatchPage({
 
   return (
     <div className="space-y-4">
-      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} />
+      <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} compact />
 
       <Card>
-        <CardTitle>{initialValues ? "Repetir partido" : "Crear partido"}</CardTitle>
+        <h1 className="text-lg font-bold text-white">{initialValues ? "Repetir partido" : "Crear partido"}</h1>
         <CardDescription>
-          1) Elige modalidad, 2) selecciona convocados (y opcionalmente 2 arqueros), 3) genera equipos automáticos o
-          arma equipos manuales.
+          Convocá a quienes juegan y compará hasta tres opciones niveladas o armá los equipos a mano.
         </CardDescription>
 
         {initialValues ? <p className="mt-3 text-sm text-emerald-300">Copiamos convocados, invitados y hora. {initialValues.venueId ? "Preseleccionamos la misma cancha." : "Podés elegir una cancha para este partido."} Proponemos la próxima fecha semanal futura. Revisala y ajustá quiénes juegan. Los equipos y el resultado se cargan de nuevo.</p> : null}

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import {
   FORMATION_PRESETS, assignFormationPlayer, changeFormationPreset, createTeamFormation, describeFormation,
-  getFormationPositions, validateMatchFormation,
+  fillOpenFormationSlots, getFormationPositions, validateMatchFormation,
   getFormationSlotPosition, reassignFormationByPreferences, swapFormationPlayer,
   type FormationModality, type FormationPlayer, type FormationSaveResult, type MatchFormation, type TeamFormation
 } from "@/lib/domain/match-formation";
@@ -159,12 +159,18 @@ export function MatchFormationEditor({ modality, teams, teamLabels, initialForma
     document.addEventListener("click", beforeNavigate, true);
     return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", beforeNavigate, true); };
   }, [dirty]);
-  const changeTeam = (key: "teamA" | "teamB", next: TeamFormation) => {
-    if (JSON.stringify(formation[key]) === JSON.stringify(next)) return;
+  const changeFormation = (next: MatchFormation) => {
+    if (JSON.stringify(formation) === JSON.stringify(next)) return;
     setPreviousFormation(formation);
-    setFormation({ ...formation, [key]: next });
+    setFormation(next);
     setMessage(null); setError(null);
   };
+  const changeTeam = (key: "teamA" | "teamB", next: TeamFormation) => changeFormation({ ...formation, [key]: next });
+  const filled = {
+    teamA: fillOpenFormationSlots(formation.teamA, teams.teamA),
+    teamB: fillOpenFormationSlots(formation.teamB, teams.teamB)
+  };
+  const canFill = filled.teamA !== formation.teamA || filled.teamB !== formation.teamB;
   const undo = () => {
     if (!previousFormation) return;
     setFormation(previousFormation); setPreviousFormation(null); setMessage(null); setError(null);
@@ -188,11 +194,17 @@ export function MatchFormationEditor({ modality, teams, teamLabels, initialForma
   const publicationStatus = dirty ? `Tenés cambios sin guardar. ${published ? "El enlace conserva la última versión guardada." : "El enlace muestra la lista de equipos."}` : published ? "El enlace compartido muestra estas formaciones." : "Esta es una propuesta. Guardá ambas formaciones para mostrarlas en el enlace.";
 
   return (
-    <Card>
+    <Card className="scroll-mt-24" id="formaciones">
       <CardTitle>Formaciones en cancha</CardTitle>
       <CardDescription className="mt-1">{positionAware ? "Te proponemos los puestos según las preferencias de cada jugador. Podés cambiar el esquema o intercambiar jugadores antes de guardar." : "Elegí un esquema para cada equipo. Tocá una remera y elegí quién ocupa ese puesto."} Se comparten sin números ni niveles.</CardDescription>
       <p className="mt-3 rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm text-slate-200" role="status">{publicationStatus}</p>
       <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        {canFill ? (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Button disabled={pending || conflict} onClick={() => changeFormation(filled)} type="button" variant="secondary">Completar puestos libres</Button>
+            <p className="text-xs text-slate-400">En ambos equipos, sin mover a quienes ya ubicaste.</p>
+          </div>
+        ) : null}
         <div className="grid min-w-0 gap-6 lg:grid-cols-2">
           {(["teamA", "teamB"] as const).map((key) => {
             const occupied = formation[key].slots.filter((slot) => slot.participantId).length;

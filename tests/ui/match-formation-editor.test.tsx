@@ -11,6 +11,44 @@ const complete = (): MatchFormation => Object.fromEntries(Object.entries(teams).
 const base = { modality: "9v9" as const, teams, teamLabels: { teamA: "Azul", teamB: "Rojo" }, initialVersion: 0 };
 
 describe("MatchFormationEditor", () => {
+  it("completa las dos canchas sin mover elecciones ni publicar y permite deshacer en un paso", async () => {
+    const user = userEvent.setup();
+    const action = vi.fn().mockResolvedValue({ ok: true, version: 1 });
+    const smallTeams = { teamA: players("Azul", 5), teamB: players("Rojo", 5).map((player) => ({ ...player, isGoalkeeper: false })) };
+    render(<MatchFormationEditor {...base} action={action} initialFormation={null} modality="5v5" teams={smallTeams} />);
+    const save = screen.getByRole("button", { name: "Guardar formaciones" });
+    const fill = { name: "Completar puestos libres" };
+    const shape = screen.getByRole("combobox", { name: "Esquema de Azul" });
+    const blue = within(screen.getByRole("region", { name: "Formación de Azul" }));
+    await user.selectOptions(shape, "1-2-1");
+    await user.click(blue.getByRole("button", { name: "Defensa 1: Elegir jugador" }));
+    await user.click(blue.getByRole("button", { name: "Azul Jugador 4" }));
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("button", fill));
+    expect(save).toBeEnabled();
+    expect(screen.getAllByText("5 de 5 puestos completos")).toHaveLength(2);
+    expect(screen.queryByRole("button", fill)).not.toBeInTheDocument();
+    expect(action).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Deshacer último cambio" }));
+    expect(save).toBeDisabled();
+    expect(screen.getByText("2 de 5 puestos completos · 3 sin ubicar")).toBeInTheDocument();
+    expect(screen.getByText("0 de 5 puestos completos · 5 sin ubicar")).toBeInTheDocument();
+    expect(blue.getByRole("button", { name: "Defensa 1: Azul Jugador 4" })).toBeInTheDocument();
+    expect(shape).toHaveValue("1-2-1");
+    await user.click(screen.getByRole("button", fill));
+    await user.click(save);
+    await screen.findByText(/Formaciones guardadas/);
+    expect(action).toHaveBeenCalledOnce();
+    const saved = JSON.parse(action.mock.calls[0][1]) as MatchFormation;
+    expect(saved.teamA.formationId).toBe("1-2-1");
+    expect(saved.teamA.slots).toContainEqual({ slotId: "gk", participantId: "player:Azul-0" });
+    expect(saved.teamA.slots).toContainEqual({ slotId: "line-0-0", participantId: "player:Azul-4" });
+    for (const key of ["teamA", "teamB"] as const) {
+      expect(new Set(saved[key].slots.map((slot) => slot.participantId))).toEqual(new Set(smallTeams[key].map((player) => player.participantId)));
+    }
+  });
+
   it.each(MATCH_MODALITIES)("offers only matching %s schemes and keeps both teams when saving a different shape", async (modality) => {
     const user = userEvent.setup();
     const size = TEAM_SIZE_BY_MODALITY[modality];

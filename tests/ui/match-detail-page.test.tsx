@@ -21,6 +21,7 @@ vi.mock("@/components/matches/whatsapp-share-button", () => ({
 }));
 
 vi.mock("@/lib/queries/public", () => ({
+  getViewerAdminOrganizations: async () => [],
   getMatchDetails: getMatchDetailsMock
 }));
 
