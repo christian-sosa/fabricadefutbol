@@ -1,5 +1,6 @@
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import { test, expect } from "./disposable-fixture";
+import { submitMatchAction } from "./match-action";
 
 test("administra una cancha y la usa al crear, editar y repetir un partido", async ({ page, disposableAdmin }) => {
   test.setTimeout(180_000);
@@ -59,7 +60,7 @@ test("administra una cancha y la usa al crear, editar y repetir un partido", asy
   await page.locator('input[name="scheduledTime"]').fill("20:00");
   await page.getByRole("combobox", { name: "Modalidad", exact: true }).selectOption("5v5");
   for (const player of roster.data!) await page.locator(`input[name="playerIds"][value="${player.id}"]`).check();
-  await page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click();
+  await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }), "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const matchPath = new URL(page.url()).pathname;
   const matchId = matchPath.split("/").at(-1)!;
@@ -67,7 +68,7 @@ test("administra una cancha y la usa al crear, editar y repetir un partido", asy
     .eq("id", matchId).eq("organization_id", group.id).single().throwOnError()).data;
   expect(await readMatchVenue()).toEqual({ venue_id: venueId, location: "Cancha del Parque" });
 
-  await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}`);
   await expect(page.getByText("Cancha del Parque", { exact: true })).toBeVisible();
   await page.goto(`${newMatchUrl}&repeat=${matchId}`);

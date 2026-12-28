@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
 
 import { E2E_ORGANIZATION_ID, E2E_PLAYER_IDS } from "./test-data";
+import { submitMatchAction } from "./match-action";
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 
 const ORG_SLUG = process.env.E2E_ORG_SLUG ?? "e2e-fabrica";
@@ -151,7 +152,7 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   await page.locator(`input[name="goalkeeperPlayerIds"][value="${E2E_PLAYER_IDS[5]}"]`).check();
   await expect(createMatch).toBeEnabled();
 
-  await createMatch.click();
+  await submitMatchAction(createMatch, "crear");
   await page.setViewportSize(originalViewport);
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   await expect(page.getByRole("heading", { name: "Opciones de equipos", exact: true })).toBeVisible();
@@ -159,7 +160,7 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   const matchId = page.url().match(/\/admin\/matches\/([^?]+)/)?.[1];
   expect(matchId).toBeTruthy();
 
-  await page.getByRole("button", { name: "Confirmar esta opcion" }).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion" }).first(), "confirmar");
   await expectGroupPath(page, `/matches/${matchId}`);
   await expect(page.getByText("Resultado pendiente.")).toBeVisible();
 
@@ -310,11 +311,11 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   await expect(page.locator('select[name="modality"]')).toHaveValue("5v5");
   await expect(page.locator('input[name="playerIds"]:checked')).toHaveCount(10);
   for (const index of [0, 5]) await expect(page.locator(`input[name="goalkeeperPlayerIds"][value="${E2E_PLAYER_IDS[index]}"]`)).toBeChecked();
-  await page.getByRole("button", {name: "Crear partido y generar equipos"}).click();
+  await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos" }), "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const laterMatchId = page.url().match(/\/admin\/matches\/([^?]+)/)?.[1];
   expect(laterMatchId).not.toBe(matchId);
-  await page.getByRole("button", {name: "Confirmar esta opcion"}).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion" }).first(), "confirmar");
   await expectGroupPath(page, `/matches/${laterMatchId}`);
   await page.goto(`/admin/matches/${laterMatchId}/result?org=${ORG_SLUG}`);
   const laterTeams = await confirmedPlayerTeams(page);

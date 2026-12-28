@@ -3,6 +3,7 @@ import { request as http } from "@playwright/test";
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import type { OrganizationStandingsResponse, UpdateMatchResultResponse } from "../../src/lib/query/types";
 import { test, expect } from "./disposable-fixture";
+import { submitMatchAction } from "./match-action";
 
 test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resultado sin duplicar puntos ni figura", async ({ page, context, browser, isMobile, disposableAdmin }, testInfo) => {
   test.setTimeout(180_000);
@@ -58,10 +59,10 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
   await page.getByRole("button", { name: "Volver al armado automático" }).click();
   await expect(manual).toHaveCount(0);
-  await generate.click();
+  await submitMatchAction(generate, "crear");
   await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
   const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
-  await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+  await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
   await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === group.slug);
 
   await page.evaluate(() => {

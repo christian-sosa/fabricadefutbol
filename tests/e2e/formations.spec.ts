@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import { E2E_ORGANIZATION_ID, E2E_PLAYER_IDS } from "./test-data";
+import { submitMatchAction } from "./match-action";
 
 const ORG_SLUG = process.env.E2E_ORG_SLUG ?? "e2e-fabrica";
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL!;
@@ -147,13 +148,7 @@ for (const scenario of [
       await page.getByRole("textbox", { name: `Nombre del invitado ${index + 1}`, exact: true }).fill(name);
       await page.getByRole("combobox", { name: `Nivel de ${name}`, exact: true }).selectOption(String(index % 7 + 1));
     }
-    // Separate a slow server action from a redirect that never happens. Never resubmit the form.
-    const [creation] = await Promise.all([
-      page.waitForResponse((response) => response.request().method() === "POST" &&
-        new URL(response.url()).pathname === "/admin/matches/new", { timeout: 30_000 }),
-      page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }).click()
-    ]);
-    expect(creation.status()).toBeLessThan(400);
+    await submitMatchAction(page.getByRole("button", { name: "Crear partido y generar equipos", exact: true }), "crear");
     await expect(page).toHaveURL((url) => /^\/admin\/matches\/[0-9a-f-]{36}$/.test(url.pathname));
     const matchId = new URL(page.url()).pathname.split("/").at(-1)!;
     const main = page.getByRole("main");
@@ -169,7 +164,7 @@ for (const scenario of [
     await page.getByText("Personalizar nombres (opcional)", { exact: true }).first().click();
     await page.getByLabel("Nombre del primer equipo", { exact: true }).first().fill(teamA);
     await page.getByLabel("Nombre del segundo equipo", { exact: true }).first().fill(teamB);
-    await page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first().click();
+    await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opcion", exact: true }).first(), "confirmar");
     await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === ORG_SLUG);
     await expect(page.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..").getByRole("listitem")).toHaveCount(scenario.size * 2);
     await page.goto(`/admin/matches/${matchId}?org=${ORG_SLUG}`);
@@ -206,7 +201,7 @@ for (const scenario of [
       positionsA = await pitch.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
     }
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: "Guardar formaciones", exact: true }).click();
+    await submitMatchAction(page.getByRole("button", { name: "Guardar formaciones", exact: true }), "guardar formación");
     await expect(page.getByRole("status").filter({ hasText: "Formaciones guardadas. El enlace compartido ya muestra las canchas." })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("combobox", { name: `Esquema de ${teamA}`, exact: true })).toHaveValue(scenario.schemeA);
