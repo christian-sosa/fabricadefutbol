@@ -13,7 +13,6 @@ type GenerateTeamOptionsInput = {
 type ScoredCombination = TeamOptionCandidate & {
   score: number;
   levelScore: number;
-  key: string;
 };
 
 const DEFAULT_OPTION_COUNT = 3;
@@ -61,13 +60,6 @@ function canonicalKey(teamA: PlayerRatingInput[]) {
     .map((player) => player.id)
     .sort((a, b) => a.localeCompare(b))
     .join("|");
-}
-
-function sameTeam(topPlayerAId: string, topPlayerBId: string, teamA: PlayerRatingInput[]) {
-  const ids = new Set(teamA.map((player) => player.id));
-  const topInTeamA = ids.has(topPlayerAId) && ids.has(topPlayerBId);
-  const topInTeamB = !ids.has(topPlayerAId) && !ids.has(topPlayerBId);
-  return topInTeamA || topInTeamB;
 }
 
 function countPlayersAtOrAbove(players: PlayerRatingInput[], threshold: number) {
@@ -139,25 +131,27 @@ function sampleCombinations(
   sampleSize: number,
   random: () => number
 ): PlayerRatingInput[][] {
-  const seenKeys = new Set<string>();
+  // El primero ya está fijo. En F11 quedan 21 índices únicos, uno por bit.
+  // Evitamos ordenar IDs y crear textos para cada intento del muestreo.
+  const seenKeys = new Set<number | string>();
   const output: PlayerRatingInput[][] = [];
-  const restCopy = rest.slice();
+  const indexes = rest.map((_, index) => index);
   const maxTries = sampleSize * 3;
 
   for (let attempts = 0; attempts < maxTries && output.length < sampleSize; attempts += 1) {
-    // Fisher-Yates parcial: mezclamos solo los primeros targetSize elementos.
+    // Fisher-Yates parcial con la misma secuencia de sorteos.
+    let mask = 0;
     for (let i = 0; i < targetSize; i += 1) {
-      const j = i + Math.floor(random() * (restCopy.length - i));
-      [restCopy[i], restCopy[j]] = [restCopy[j], restCopy[i]];
+      const j = i + Math.floor(random() * (indexes.length - i));
+      [indexes[i], indexes[j]] = [indexes[j], indexes[i]];
+      mask |= 1 << indexes[i];
     }
-    const teamATail = restCopy.slice(0, targetSize);
-    const key = teamATail
-      .map((player) => player.id)
-      .sort((a, b) => a.localeCompare(b))
-      .join("|");
+    const key = rest.length <= 32 ? mask : canonicalKey(indexes.slice(0, targetSize).map(index => rest[index]));
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
-    output.push([first, ...teamATail]);
+    const team = [first];
+    for (let i = 0; i < targetSize; i++) team.push(rest[indexes[i]]);
+    output.push(team);
   }
 
   return output;
@@ -356,7 +350,7 @@ export function generateBalancedTeamOptions(input: GenerateTeamOptionsInput): Te
     const ratingDiff = Math.abs(ratingSumA - ratingSumB);
 
     const topTwoPenalty =
-      topA && topB && sameTeam(topA, topB, teamA) ? TOP_TWO_SAME_TEAM_PENALTY : 0;
+      topA && topB && teamAIds.has(topA) === teamAIds.has(topB) ? TOP_TWO_SAME_TEAM_PENALTY : 0;
     const strongDistributionPenalty = distributionPenalty({
       teamA,
       teamB,
@@ -380,8 +374,7 @@ export function generateBalancedTeamOptions(input: GenerateTeamOptionsInput): Te
       ratingSumB: Number(ratingSumB.toFixed(2)),
       ratingDiff: Number(ratingDiff.toFixed(2)),
       score,
-      levelScore,
-      key: canonicalKey(teamA)
+      levelScore
     }];
   };
   let scored = combinations.flatMap(scoreCombination);
@@ -405,8 +398,9 @@ export function generateBalancedTeamOptions(input: GenerateTeamOptionsInput): Te
   const usedKeys = new Set<string>();
 
   for (const option of qualityPool) {
-    if (usedKeys.has(option.key)) continue;
-    usedKeys.add(option.key);
+    const key = canonicalKey(option.teamA);
+    if (usedKeys.has(key)) continue;
+    usedKeys.add(key);
     selected.push({
       teamA: option.teamA,
       teamB: option.teamB,
@@ -421,8 +415,9 @@ export function generateBalancedTeamOptions(input: GenerateTeamOptionsInput): Te
 
   if (selected.length < requested) {
     for (const option of scored) {
-      if (usedKeys.has(option.key)) continue;
-      usedKeys.add(option.key);
+      const key = canonicalKey(option.teamA);
+      if (usedKeys.has(key)) continue;
+      usedKeys.add(key);
       selected.push({
         teamA: option.teamA,
         teamB: option.teamB,
