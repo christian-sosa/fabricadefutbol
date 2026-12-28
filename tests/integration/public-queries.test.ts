@@ -21,6 +21,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { ACTIVE_ORG_COOKIE } from "@/lib/active-org";
+import { readMatchFormation, toFormationPlayers } from "@/lib/domain/match-formation";
 import {
   getHomeSummary,
   getMatchDetails,
@@ -1032,6 +1033,77 @@ describe("resolvePublicOrganization", () => {
       })
     );
     expect(details?.teamBPlayers.map((player) => player.full_name)).toEqual(["Defensor"]);
+  });
+
+  it("conserva los puestos del acta final al archivar y recupera el historial al restaurar al mismo jugador", async () => {
+    const ids = Array.from({ length: 10 }, (_, index) => `p${index + 1}`);
+    const team = (players: string[]) => ({
+      formationId: "2-2",
+      slots: ["gk", "line-0-0", "line-0-1", "line-1-0", "line-1-1"].map((slotId, index) => ({
+        slotId, participantId: `player:${players[index]}`
+      }))
+    });
+    const formation = { teamA: team(ids.slice(0, 5)), teamB: team(ids.slice(5)) };
+    const fake = createFakeSupabase({
+      organizations: buildOrganizations(),
+      // La vista pública ya no devuelve p1. Para p6 simulamos una fila marcada como inactiva.
+      players: ids.slice(1).map((id, index) => ({
+        id, organization_id: ORG_ID, full_name: `Actual ${id}`, active: id !== "p6", initial_rank: index + 1,
+        current_rating: 1210, photo_path: "actual.webp", photo_updated_at: "2026-04-10T00:00:00Z"
+      })),
+      matches: [{
+        id: "played", organization_id: ORG_ID, scheduled_at: "2026-04-01T20:00:00Z",
+        status: "finished", modality: "5v5", confirmed_option_id: "final",
+        goalkeeper_player_ids: ["p1", "p6"], formation_data: formation,
+        lineup_snapshot: [
+          { participantId: "player:p1", source: "player", fullName: "Ana del acta", team: "A", penalized: false },
+          { participantId: "player:p6", source: "player", fullName: "Otra fila", team: "OUT", penalized: false }
+        ]
+      }],
+      team_option_players: ids.map((player_id, index) => ({ id: `slot-${index}`, team_option_id: "final", player_id, team: index < 5 ? "A" : "B" })),
+      match_result: [{ match_id: "played", score_a: 1, score_b: 2, winner_team: "B", mvp_player_id: "p6", mvp_display_name: "Luz" }]
+    });
+    createSupabasePublicClientMock.mockReturnValue(fake.client);
+
+    const details = await getMatchDetails("played", "liga-a");
+    expect(details?.teamAPlayers[0]).toMatchObject({
+      id: "p1", full_name: "Ana del acta", is_guest: false, photo_path: null, photo_updated_at: null, current_rating: null
+    });
+    expect(details?.teamBPlayers[0]).toMatchObject({
+      id: "p6", full_name: "Jugador archivado", is_guest: false, photo_path: null, photo_updated_at: null, current_rating: null
+    });
+    expect(details?.result).toMatchObject({ score_a: 1, score_b: 2, winner_team: "B", mvp_display_name: "Luz" });
+    expect(readMatchFormation(details!.match.formation_data, details!.match.modality, {
+      teamA: toFormationPlayers(details!.teamAPlayers, details!.match.goalkeeper_player_ids),
+      teamB: toFormationPlayers(details!.teamBPlayers, details!.match.goalkeeper_player_ids)
+    })).toEqual(formation);
+    await expect(getPlayerDetails("p6")).resolves.toBeNull();
+    expect((await getPlayersWithStats(ORG_ID, { season: "all" })).some((row) => row.playerId === "p6")).toBe(false);
+    expect(createSupabaseServerClientMock).not.toHaveBeenCalled();
+
+    await fake.client.from("players").update({ active: true }).eq("id", "p6");
+    const restored = await getPlayersWithStats(ORG_ID, { season: "all" });
+    expect(restored.find((row) => row.playerId === "p6")).toMatchObject({ currentRating: 1210, matchesPlayed: 1, wins: 1, mvpCount: 1 });
+    expect((await getMatchDetails("played"))?.teamBPlayers.find((row) => row.id === "p6"))
+      .toMatchObject({ full_name: "Actual p6", photo_path: "actual.webp", current_rating: 1210 });
+  });
+
+  it.each(["finished", "confirmed"] as const)("solo completa las bajas del banco al finalizar el partido (%s)", async (status) => {
+    const fake = createFakeSupabase({
+      players: buildPlayers(),
+      matches: [{ id: "bench", organization_id: ORG_ID, modality: "9v9", status, confirmed_option_id: "lineup" }],
+      match_players: [{ id: "bench-entry", match_id: "bench", player_id: "player-5", is_substitute: true, substitute_team: "A" }],
+      team_option_players: [{ team_option_id: "lineup", player_id: "missing", team: "A" }]
+    });
+    createSupabasePublicClientMock.mockReturnValue(fake.client);
+    const details = await getMatchDetails("bench");
+    if (status === "finished") {
+      expect(details?.teamAPlayers).toMatchObject([{ id: "missing", full_name: "Jugador archivado" }]);
+      expect(details?.substitutes).toMatchObject([{ id: "player-5", full_name: "Jugador archivado", team: "A", photo_path: null }]);
+    } else {
+      expect(details?.teamAPlayers).toEqual([]);
+      expect(details?.substitutes).toEqual([]);
+    }
   });
 
   it.each(["9v9", "10v10", "11v11"] as const)("muestra banco %s sin duplicar ni quitar suplentes que ya integran los equipos", async (modality) => {

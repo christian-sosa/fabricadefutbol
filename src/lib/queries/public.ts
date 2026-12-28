@@ -26,6 +26,7 @@ import type { MatchHistoryItem, OrganizationMatchesResponse, OrganizationSeasonO
 import type { Database } from "@/types/database";
 import type { PlayerComputedStats, TeamSide } from "@/types/domain";
 import { supportsMatchExtras } from "@/lib/domain/match-scorers";
+import { readMatchLineupSnapshot, type MatchSheetParticipant } from "@/lib/domain/match-sheet";
 import { getAnnualOrganizationSeasonStartDate, getAnnualOrganizationSeasonEndDate } from "@/lib/domain/organization-seasons";
 
 type MatchRow = Database["public"]["Tables"]["matches"]["Row"];
@@ -117,16 +118,35 @@ type MatchParticipantDisplay = {
   full_name: string;
   photo_path?: string | null;
   photo_updated_at?: string | null;
-  current_rating: number;
+  current_rating: number | null;
   is_guest: boolean;
 };
 
 export type PublicMatchSubstitute = MatchParticipantDisplay & { team: TeamSide | null };
 
+// Keep a finished match's original slot even when the public roster no longer returns the player.
+function archivedParticipant(
+  lineup: MatchSheetParticipant[] | undefined,
+  id: string,
+  team: MatchSheetParticipant["team"]
+): MatchParticipantDisplay | null {
+  if (!lineup) return null;
+  const entry = lineup.find((row) => row.source === "player" && row.participantId === `player:${id}` && row.team === team);
+  return {
+    id,
+    full_name: entry?.fullName.trim() || "Jugador archivado",
+    is_guest: false,
+    photo_path: null,
+    photo_updated_at: null,
+    current_rating: null
+  };
+}
+
 async function fetchPublicMatchSubstitutes(
   supabase: SupabaseServerClient,
   matchIds: string[],
-  organizationId: string
+  organizationId: string,
+  finishedLineup?: MatchSheetParticipant[]
 ) {
   const result = new Map<string, PublicMatchSubstitute[]>();
   if (!matchIds.length) return result;
@@ -137,10 +157,11 @@ async function fetchPublicMatchSubstitutes(
       .select("id, match_id, guest_name, guest_rating, substitute_team").in("match_id", ids).eq("is_substitute", true).order("id").range(from, to))
   ]);
   const players = await readRowsByIds(roster.map((row) => row.player_id), (ids, from, to) => supabase.from("public_players")
-    .select("id, full_name, current_rating, photo_path, photo_updated_at").eq("organization_id", organizationId).in("id", ids).order("id").range(from, to));
+    .select("id, full_name, current_rating, photo_path, photo_updated_at").eq("organization_id", organizationId)
+    .eq("active", true).in("id", ids).order("id").range(from, to));
   const playersById = indexBy(players);
   for (const row of roster) {
-    const player = playersById.get(row.player_id);
+    const player = playersById.get(row.player_id) ?? archivedParticipant(finishedLineup, row.player_id, "OUT");
     if (!player) continue;
     const current = result.get(row.match_id) ?? [];
     current.push({ ...player, is_guest: false, team: row.substitute_team });
@@ -155,7 +176,10 @@ async function fetchPublicMatchSubstitutes(
 }
 
 function sortParticipantsByRating(players: MatchParticipantDisplay[]) {
-  return [...players].sort((a, b) => Number(b.current_rating) - Number(a.current_rating));
+  const ranked = players.filter((player) => player.current_rating !== null)
+    .sort((a, b) => Number(b.current_rating) - Number(a.current_rating));
+  let index = 0;
+  return players.map((player) => player.current_rating === null ? player : ranked[index++]);
 }
 
 function sortConfirmedMatchesForPublic<T extends { scheduled_at: string | null }>(matches: T[]) {
@@ -660,7 +684,7 @@ export async function getPlayersWithStats(
 
 export async function getPlayerDetails(playerId: string, organizationKey?: string | null) {
   const supabase = createSupabasePublicClient();
-  let query = supabase.from("public_players").select("*").eq("id", playerId);
+  let query = supabase.from("public_players").select("*").eq("id", playerId).eq("active", true);
 
   if (organizationKey) {
     const organizationId = await resolvePublicOrganizationId(organizationKey);
@@ -1001,9 +1025,10 @@ export async function getMatchDetails(matchId: string, organizationKey?: string 
   if (matchError) throw new Error(matchError.message);
   if (!match) return null;
 
+  const finishedLineup = match.status === "finished" ? readMatchLineupSnapshot(match.lineup_snapshot) : undefined;
   const [withTeams, substitutesByMatch] = await Promise.all([
     fetchMatchTeams(supabase, [match]),
-    fetchPublicMatchSubstitutes(supabase, supportsMatchExtras(match.modality) ? [matchId] : [], match.organization_id)
+    fetchPublicMatchSubstitutes(supabase, supportsMatchExtras(match.modality) ? [matchId] : [], match.organization_id, finishedLineup)
   ]);
   const details = withTeams[0];
   if (!details) {
@@ -1019,7 +1044,8 @@ export async function getMatchDetails(matchId: string, organizationKey?: string 
   const playerIds = [...details.teamAPlayerIds, ...details.teamBPlayerIds];
   const [players, safeOptionGuests] = await Promise.all([
     readRowsByIds(playerIds, (ids, from, to) => supabase.from("public_players")
-      .select("id, full_name, current_rating, photo_path, photo_updated_at").eq("organization_id", match.organization_id).in("id", ids).order("id").range(from, to)),
+      .select("id, full_name, current_rating, photo_path, photo_updated_at").eq("organization_id", match.organization_id)
+      .eq("active", true).in("id", ids).order("id").range(from, to)),
     readOptionalGuestRows(() => readRowsByIds(details.match.confirmed_option_id ? [details.match.confirmed_option_id] : [], (ids, from, to) => supabase.from("team_option_guests")
       .select("team_option_id, guest_id, team").in("team_option_id", ids).order("id").range(from, to)))
   ]);
@@ -1055,14 +1081,14 @@ export async function getMatchDetails(matchId: string, organizationKey?: string 
       ? !safeOptionGuests.some((guest) => `guest-${guest.guest_id}` === player.id)
       : !details.teamAPlayerIds.includes(player.id) && !details.teamBPlayerIds.includes(player.id)),
     teamAPlayers: sortParticipantsByRating([
-      ...details.teamAPlayerIds.map((id) => playersById.get(id)).filter(notNull),
+      ...details.teamAPlayerIds.map((id) => playersById.get(id) ?? archivedParticipant(finishedLineup, id, "A")).filter(notNull),
       ...safeOptionGuests
         .filter((guest) => guest.team === "A")
         .map((guest) => guestsById.get(guest.guest_id))
         .filter(notNull)
     ]),
     teamBPlayers: sortParticipantsByRating([
-      ...details.teamBPlayerIds.map((id) => playersById.get(id)).filter(notNull),
+      ...details.teamBPlayerIds.map((id) => playersById.get(id) ?? archivedParticipant(finishedLineup, id, "B")).filter(notNull),
       ...safeOptionGuests
         .filter((guest) => guest.team === "B")
         .map((guest) => guestsById.get(guest.guest_id))
