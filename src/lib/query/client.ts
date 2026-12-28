@@ -1,8 +1,8 @@
+import { matchResultResponseSchema, matchResultSchema } from "@/lib/domain/match-result";
 import type {
   OrganizationMatchesResponse,
   OrganizationStandingsResponse,
-  UpdateMatchResultPayload,
-  UpdateMatchResultResponse
+  UpdateMatchResultPayload
 } from "@/lib/query/types";
 
 async function parseApiError(response: Response) {
@@ -63,6 +63,10 @@ export async function updateMatchResult(params: {
   matchId: string;
   payload: UpdateMatchResultPayload;
 }) {
+  const payload = matchResultSchema.safeParse(params.payload);
+  if (!payload.success) {
+    throw new Error("Revisá los datos del resultado y la versión del partido antes de guardar.");
+  }
   const response = await fetch(
     `/api/admin/organizations/${params.organizationId}/matches/${params.matchId}/result`,
     {
@@ -70,7 +74,7 @@ export async function updateMatchResult(params: {
       headers: {
         "content-type": "application/json"
       },
-      body: JSON.stringify(params.payload)
+      body: JSON.stringify(payload.data)
     }
   );
 
@@ -78,5 +82,10 @@ export async function updateMatchResult(params: {
     throw new Error(await parseApiError(response));
   }
 
-  return (await response.json()) as UpdateMatchResultResponse;
+  const saved = matchResultResponseSchema.safeParse(await response.json().catch(() => null));
+  if (!saved.success || saved.data.organizationId !== params.organizationId || saved.data.matchId !== params.matchId
+    || saved.data.resultVersion !== payload.data.expectedVersion + 1) {
+    throw new Error("No pudimos confirmar el guardado. Recargá el partido antes de volver a intentarlo.");
+  }
+  return saved.data;
 }

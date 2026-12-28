@@ -186,6 +186,68 @@ describe("public query boundaries", () => {
     expect(candidate.standings[0]).toMatchObject({ currentRating: 1250, isInjured: true, isAbsent: false, matchesPlayed: 2 });
   });
 
+  it("lee una sola vez el plantel, partidos y actas por actualización sin mezclar temporadas ni cancelados", async () => {
+    const fake = annualData();
+    await fake.client.from("matches").insert([
+      match("cancelled", annual.id, { status: "cancelled", team_a_label: "Celeste" }),
+      match("upcoming", annual.id, { status: "confirmed", scheduled_at: "2027-01-03T20:00:00Z" }),
+      match("foreign", annual.id, { organization_id: UNLISTED_ID })
+    ]);
+    await fake.client.from("match_player_stats").insert([
+      { match_id: "annual-match", player_id: player.id, goals: 2, assists: 0 },
+      { match_id: "previous-match", player_id: player.id, goals: 1, assists: 0 }
+    ]);
+    const reads = observePublicReads(fake.client);
+    publicClient.mockReturnValue(reads.client);
+    authenticatedClient.mockResolvedValue({ rpc: vi.fn().mockResolvedValue({ data: true, error: null }) });
+
+    const first = await refreshOrganizationPublicSnapshot(ORG_ID);
+    expect(first?.summary).toMatchObject({
+      totalPlayers: 1, totalFinishedMatches: 2, upcomingMatches: [{ id: "upcoming" }],
+      topPlayers: [{ current_rating: 1080, matches_played: 1 }]
+    });
+    expect(first?.standings).toMatchObject([{ currentRating: 1250, matchesPlayed: 2, mvpCount: 2, goals: 3 }]);
+    expect(first?.matchHistory).toMatchObject([
+      { id: "annual-match", scoreA: 2, seasonId: annual.id },
+      { id: "cancelled", status: "cancelled", scoreA: null, team_a_label: "Celeste" },
+      { id: "previous-match", scoreA: 1, seasonId: previous.id }
+    ]);
+    // One page per data source. The upcoming matches have a separate query and limit.
+    expect(reads.tables.toSorted()).toEqual([
+      "organizations", "public_players", "matches", "matches", "organization_seasons",
+      "match_result", "team_options", "team_option_players", "organization_season_player_ratings", "match_player_stats"
+    ].toSorted());
+
+    vi.setSystemTime(new Date("2027-01-01T03:00:00Z"));
+    await fake.client.from("players").update({ current_rating: 1300 }).eq("id", player.id);
+    const second = await refreshOrganizationPublicSnapshot(ORG_ID);
+    expect(second?.summary.topPlayers).toMatchObject([{ current_rating: 1000, matches_played: 0 }]);
+    expect(second?.standings).toMatchObject([{ currentRating: 1300, matchesPlayed: 2, mvpCount: 2, goals: 3 }]);
+  });
+
+  it("cuenta los partidos de todas las páginas sin repetir los lotes de actas ni perder el desempate por ID", async () => {
+    const ids = Array.from({ length: 501 }, (_, index) => String(index).padStart(3, "0"));
+    const fake = createFakeSupabase({
+      organizations: [organization], players: [player], organization_seasons: [annual],
+      matches: ids.map((id) => match(id, annual.id, { confirmed_option_id: `option-${id}` })).reverse(),
+      team_option_players: ids.map((id) => ({ team_option_id: `option-${id}`, player_id: player.id, team: "A" })),
+      match_result: ids.map((id) => ({ id, match_id: id, winner_team: "A", score_a: 1, score_b: 0 }))
+    });
+    const reads = observePublicReads(fake.client);
+    publicClient.mockReturnValue(reads.client);
+    authenticatedClient.mockResolvedValue({ rpc: vi.fn().mockResolvedValue({ data: true, error: null }) });
+
+    const snapshot = await refreshOrganizationPublicSnapshot(ORG_ID);
+    expect(snapshot?.summary.totalFinishedMatches).toBe(501);
+    expect(snapshot?.summary.topPlayers[0].matches_played).toBe(501);
+    expect(snapshot?.standings[0]).toMatchObject({ matchesPlayed: 501, wins: 501 });
+    expect(snapshot?.matchHistory.map((item) => item.id)).toEqual(ids);
+    expect(snapshot?.matchHistory.at(-1)).toMatchObject({ id: "500", scoreA: 1, scoreB: 0 });
+    expect(reads.ranges.filter((item) => item.table === "matches").map((item) => item.from)).toEqual([0, 500]);
+    expect(reads.tables.filter((table) => table === "match_result")).toHaveLength(3);
+    expect(reads.tables).not.toContain("team_options");
+  });
+
   it("does not rebuild or write snapshots of inaccessible groups", async () => {
     const reads = observePublicReads(createFakeSupabase({ organizations: [{ ...organization, archived_at: "2026-12-01T00:00:00Z" }] }).client);
     publicClient.mockReturnValue(reads.client);

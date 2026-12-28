@@ -104,8 +104,24 @@ describe("admin match result actions", () => {
     );
   });
 
+  it.each([null, " "])("no confunde una versión ausente o vacía con la primera versión explícita", async (version) => {
+    const formData = new FormData();
+    if (version !== null) formData.set("expectedVersion", version);
+    formData.set("scoreA", "3");
+    formData.set("scoreB", "2");
+    formData.set("notes", "");
+    formData.set("mvpParticipantId", "");
+    formData.set("lineupPayload", "");
+    await expect(saveResultAction("match-1", "org-1", formData)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT")
+    });
+    expect(saveMatchResultMock).not.toHaveBeenCalled();
+    expect(refreshOrganizationPublicSnapshotSafeMock).not.toHaveBeenCalled();
+  });
+
   it("vuelve al listado editable de partidos despues de cargar un resultado", async () => {
     const formData = new FormData();
+    formData.set("expectedVersion", "0");
     formData.set("scoreA", "3");
     formData.set("scoreB", "2");
     formData.set("notes", "");

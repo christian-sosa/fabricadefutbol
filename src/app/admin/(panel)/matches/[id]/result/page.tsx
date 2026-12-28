@@ -112,11 +112,11 @@ export default async function AdminMatchResultPage({
         </CardDescription>
         {canManageResult && editableParticipants.length ? (
           <MatchResultEditorQuery
-            key={`${id}:${details.match.result_version ?? 0}`}
+            key={`${id}:${details.match.result_version}`}
             enableScorers={enableScorers}
             defaultScorers={scorers.map((scorer) => ({ participantId: scorer.participant_id, goals: scorer.goals }))}
             availablePlayers={availableReplacementPlayers}
-            expectedVersion={details.match.result_version ?? 0}
+            expectedVersion={details.match.result_version}
             defaultAbsencePenaltyParticipantIds={defaultAbsencePenaltyParticipantIds}
             defaultHandicapTeam={details.result?.handicap_team ?? null}
             defaultNotes={details.result?.notes ?? ""}

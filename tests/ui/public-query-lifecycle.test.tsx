@@ -73,7 +73,9 @@ describe("public query lifecycle", () => {
       organizationQueryKeys.standings("group-1"),
       organizationQueryKeys.standings("group-2")
     ];
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ success: true })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      success: true, organizationId: "group-1", matchId: "match-1", resultVersion: 4, firstFinished: true
+    })));
     const { result } = renderHook(() => {
       useQuery({ queryKey: keys[0], queryFn: reads[0], initialData: "original", staleTime: Infinity });
       useQuery({ queryKey: keys[1], queryFn: reads[1], initialData: "original", staleTime: Infinity });

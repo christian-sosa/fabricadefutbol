@@ -27,7 +27,7 @@ type MatchResultEditorQueryProps = {
   matchId: string;
   existingParticipants: ExistingParticipant[];
   availablePlayers?: ReplacementPlayerOption[];
-  expectedVersion?: number;
+  expectedVersion: number;
   defaultAbsencePenaltyParticipantIds?: string[];
   defaultHandicapTeam?: TeamSide | null;
   defaultScoreA: number;
