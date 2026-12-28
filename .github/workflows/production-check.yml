@@ -1,0 +1,28 @@
+name: Verificar Grupos publicado
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  public-groups:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment == 'Production' &&
+      github.event.deployment.creator.login == 'vercel[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Comprobar la versión de Grupos en el dominio público
+        env:
+          EXPECTED_REVISION: ${{ github.event.deployment.sha }}
+        run: node scripts/check-deployed-groups.mjs
