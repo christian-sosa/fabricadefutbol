@@ -180,6 +180,37 @@ describe("admin player queries", () => {
     ]);
   });
 
+  it("encuentra pendientes, próximo confirmado y borrador aunque haya más de ocho fechas futuras", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-04-12T01:00:00Z")); // 11 de abril, 22:00 en Buenos Aires
+      const fake = createFakeSupabase({
+        matches: [
+          { id: "other", organization_id: "org-2", status: "confirmed", scheduled_at: "2025-11-01T20:00:00.000Z" },
+          { id: "closed", organization_id: ORG_ID, status: "finished", scheduled_at: "2026-03-01T18:00:00.000Z" },
+          { id: "draft", organization_id: ORG_ID, status: "draft", scheduled_at: "2026-04-05T18:00:00.000Z" },
+          { id: "overdue", organization_id: ORG_ID, status: "confirmed", scheduled_at: "2026-04-09T19:00:00.000Z" },
+          { id: "now", organization_id: ORG_ID, status: "confirmed", scheduled_at: "2026-04-11T22:00:00.000Z" },
+          { id: "cancelled", organization_id: ORG_ID, status: "cancelled", scheduled_at: "2026-04-11T22:05:00.000Z" },
+          { id: "next-b", organization_id: ORG_ID, status: "confirmed", scheduled_at: "2026-04-11T22:30:00.000Z" },
+          { id: "next-a", organization_id: ORG_ID, status: "confirmed", scheduled_at: "2026-04-11T22:30:00.000Z" },
+          ...Array.from({ length: 9 }, (_, index) => ({
+            id: `later-${index}`, organization_id: ORG_ID, status: "confirmed",
+            scheduled_at: `2026-04-${12 + index}T18:00:00.000Z`
+          }))
+        ]
+      });
+      createSupabaseServerClientMock.mockResolvedValue(fake.client);
+
+      expect(await getAdminDashboardData(ORG_ID)).toMatchObject({
+        draftMatch: { id: "draft" }, pendingResult: { id: "overdue" }, nextMatch: { id: "next-a" },
+        draftsCount: 1, confirmedCount: 13, finishedCount: 1, pendingResultsCount: 2
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("incluye nivel de jugadores e invitados en las opciones de equipo", async () => {
     const fake = createFakeSupabase({
       matches: [

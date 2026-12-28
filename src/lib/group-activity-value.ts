@@ -2,6 +2,7 @@ export type GroupActivityValueStage = "setup" | "first_match" | "proven";
 
 export type GroupActivityValueInput = {
   finishedCount: number;
+  pendingResultsCount: number;
   playersCount: number;
   totalMatches: number;
 };
@@ -20,35 +21,36 @@ function getStage(params: GroupActivityValueInput): GroupActivityValueStage {
 }
 
 function getStageCopy(stage: GroupActivityValueStage, pendingResultsCount: number) {
+  const pendingLabel = pendingResultsCount === 1 ? "Falta 1 resultado" : `Faltan ${pendingResultsCount} resultados`;
   switch (stage) {
     case "proven":
       return {
         headline: "Estado del grupo",
         description:
           pendingResultsCount > 0
-            ? `Faltan ${pendingResultsCount} resultados para que ranking e historial queden al dia.`
-            : "Todo al dia: los partidos cargados ya tienen resultado."
+            ? `${pendingLabel} para poner al día el ranking y el historial.`
+            : "Todo al día. Ya cargaste los resultados de los partidos jugados."
       };
     case "first_match":
       return {
         headline: "Estado del grupo",
         description:
           pendingResultsCount > 0
-            ? `Faltan ${pendingResultsCount} resultados para activar ranking e historial.`
-            : "El grupo ya esta tomando forma. Arma el primer partido y carga el resultado para activar ranking e historial."
+            ? `${pendingLabel} para activar el ranking y el historial.`
+            : "Cuando jueguen, cargá el primer resultado para activar el ranking y el historial."
       };
     case "setup":
       return {
         headline: "Estado del grupo",
         description:
-          "Carga jugadores y arma el primer partido. Cuando haya resultados, esta tarjeta muestra si el grupo esta al dia."
+          "Cargá jugadores y armá el primer partido. Acá vas a ver si falta cargar algún resultado."
       };
   }
 }
 
 export function buildGroupActivityValueState(input: GroupActivityValueInput): GroupActivityValueState {
   const stage = getStage(input);
-  const pendingResultsCount = Math.max(input.totalMatches - input.finishedCount, 0);
+  const { pendingResultsCount } = input;
   const stageCopy = getStageCopy(stage, pendingResultsCount);
 
   return {

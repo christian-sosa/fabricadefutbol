@@ -321,6 +321,7 @@ describe("NewMatchForm", () => {
     await user.click(screen.getByRole("button", { name: "Crear partido y generar equipos" }));
     await waitFor(() => expect(createAction).toHaveBeenCalledOnce());
     const formData = createAction.mock.calls[0][0];
+    expect(formData.getAll("creationMode")).toEqual(["auto"]);
     expect(formData.getAll("guestNames")).toEqual(["Refuerzo"]);
     expect(formData.getAll("guestRatings")).toEqual(["2"]);
     expect(formData.getAll("playerIds")).toHaveLength(9);
@@ -418,13 +419,15 @@ describe("NewMatchForm", () => {
     expect(screen.queryByText("950")).not.toBeInTheDocument();
   });
 
-  it("arma un payload manual valido cuando el roster esta completo", async () => {
+  it("al alternar conserva nombres y asignaciones, y Enter crea sólo el partido manual elegido", async () => {
     const user = userEvent.setup();
+    const create = vi.mocked(createMatchFormAction).mockClear();
     const { container } = render(
       <NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={buildPlayers(10)} />
     );
 
     await user.selectOptions(screen.getByLabelText("Modalidad"), "5v5");
+    fireEvent.change(screen.getByLabelText("Hora"), { target: { value: "21:30" } });
 
     for (let index = 1; index <= 10; index += 1) {
       await user.click(getCheckbox(container, "playerIds", `player-${index}`));
@@ -432,24 +435,37 @@ describe("NewMatchForm", () => {
 
     await user.click(getCheckbox(container, "goalkeeperPlayerIds", "player-1"));
     await user.click(getCheckbox(container, "goalkeeperPlayerIds", "player-6"));
-    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    screen.getByRole("button", { name: "Armar equipos yo mismo" }).focus();
+    await user.keyboard("{Enter}");
 
     const manualButton = screen.getByRole("button", {
       name: "Crear partido con equipos manuales"
     });
+    expect(screen.queryByRole("button", { name: "Crear partido y generar equipos" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Armado manual de equipos" })).toHaveFocus();
     expect(manualButton).toBeEnabled();
-
-    const payloadInput = container.querySelector(
-      'input[name="manualAssignmentsPayload"]'
-    ) as HTMLInputElement;
-    const payload = JSON.parse(payloadInput.value) as Array<{
-      participantId: string;
-      team: "A" | "B";
-    }>;
-
+    await user.tab();
+    expect(screen.getByLabelText("Equipo de Jugador 1")).toHaveFocus();
+    await user.selectOptions(screen.getByLabelText("Equipo de Jugador 1"), "B");
+    expect(manualButton).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Equipo de Jugador 6"), "A");
+    await user.type(screen.getByLabelText("Nombre del primer equipo"), "Rojos");
+    await user.type(screen.getByLabelText("Nombre del segundo equipo"), "Azules");
+    await user.click(screen.getByRole("button", { name: "Volver al armado automático" }));
+    expect(screen.getByRole("button", { name: "Crear partido y generar equipos" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Crear partido con equipos manuales" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Armar equipos yo mismo" }));
+    await user.click(screen.getByLabelText("Nombre del segundo equipo"));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const data = create.mock.calls[0][0];
+    expect(data.getAll("creationMode")).toEqual(["manual"]);
+    expect(data.get("teamALabel")).toBe("Rojos");
+    expect(data.get("teamBLabel")).toBe("Azules");
+    const payload = JSON.parse(String(data.get("manualAssignmentsPayload")));
     expect(payload).toHaveLength(10);
-    expect(payload.find((item) => item.participantId === "player:player-1")?.team).toBe("A");
-    expect(payload.find((item) => item.participantId === "player:player-6")?.team).toBe("B");
+    expect(payload).toContainEqual({ participantId: "player:player-1", team: "B" });
+    expect(payload).toContainEqual({ participantId: "player:player-6", team: "A" });
   });
 
   it("bloquea el submit manual si faltan jugadores", async () => {
