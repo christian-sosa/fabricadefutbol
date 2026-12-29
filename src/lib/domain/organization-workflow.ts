@@ -5,8 +5,6 @@ type DbClient =
   | Awaited<ReturnType<typeof createSupabaseServerClient>>
   | NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
 
-const MAX_ORGANIZATION_ADMINS = 4;
-
 export class InviteAcceptanceError extends Error {
   constructor(message: string, readonly invitePending: boolean) {
     super(message);
@@ -14,83 +12,40 @@ export class InviteAcceptanceError extends Error {
 }
 
 export async function acceptOrganizationInvite(params: {
-  supabase: DbClient;
+  supabase: Pick<NonNullable<ReturnType<typeof createSupabaseAdminClient>>, "rpc">;
   inviteId: string;
   organizationId: string;
-  invitedEmail: string;
+  inviteToken: string;
   userId: string;
 }) {
-  const { supabase, inviteId, organizationId, invitedEmail, userId } = params;
-
-  const { count: currentAdmins, error: adminCountError } = await supabase
-    .from("organization_admins")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", organizationId);
-
-  if (adminCountError || currentAdmins == null) {
-    throw new InviteAcceptanceError("No pudimos verificar el cupo. Volvé a intentar.", true);
-  }
-
-  if (currentAdmins >= MAX_ORGANIZATION_ADMINS) {
-    throw new InviteAcceptanceError("Este grupo ya alcanzó el máximo de 4 administradores.", true);
-  }
-
-  const acceptedAt = new Date().toISOString();
-  const { data: acceptedInvite, error: acceptInviteError } = await supabase
-    .from("organization_invites")
-    .update({
-      status: "accepted",
-      accepted_by: userId,
-      accepted_at: acceptedAt
-    })
-    .eq("id", inviteId)
-    .eq("organization_id", organizationId)
-    .eq("status", "pending")
-    .eq("email", invitedEmail)
-    .select("id")
-    .maybeSingle();
-
-  if (acceptInviteError) {
-    throw acceptInviteError;
-  }
-
-  if (!acceptedInvite) {
-    throw new InviteAcceptanceError("La invitación ya se usó o fue cancelada.", false);
-  }
-
-  const { error: insertMembershipError } = await supabase.from("organization_admins").insert({
-    organization_id: organizationId,
-    admin_id: userId,
-    created_by: userId
+  const { data, error } = await params.supabase.rpc("accept_organization_invite", {
+    p_organization_id: params.organizationId,
+    p_invite_id: params.inviteId,
+    p_invite_token: params.inviteToken,
+    p_user_id: params.userId
   });
 
-  if (insertMembershipError?.code === "23505") {
-    const { data, error } = await supabase.from("organization_admins")
-      .select("id").eq("organization_id", organizationId).eq("admin_id", userId).maybeSingle();
-    if (error || !data) throw insertMembershipError;
-  } else if (insertMembershipError) {
-    // Sólo un rechazo explícito de PostgreSQL descarta que el alta haya quedado aplicada.
-    if (["23502", "23503", "23514", "42501", "P0001"].includes(insertMembershipError.code)) {
-      const { data: restored, error } = await supabase.from("organization_invites")
-        .update({ status: "pending", accepted_by: null, accepted_at: null })
-        .eq("id", inviteId)
-        .eq("organization_id", organizationId)
-        .eq("email", invitedEmail)
-        .eq("status", "accepted")
-        .eq("accepted_by", userId)
-        .eq("accepted_at", acceptedAt)
-        .select("id")
-        .maybeSingle();
-      if (!error && restored) {
-        throw new InviteAcceptanceError("No pudimos darte acceso. Volvé a intentar.", true);
-      }
-    }
-    throw insertMembershipError;
+  // Sólo la transacción puede confirmar el alta. No compensar ni reintentar una respuesta incierta.
+  if (error) throw new Error("No pudimos confirmar el acceso.");
+  switch (data) {
+    case "accepted":
+      return { acceptedInviteId: params.inviteId };
+    case "full":
+      throw new InviteAcceptanceError(
+        "Este grupo ya alcanzó el máximo de 4 administradores. La invitación sigue pendiente hasta que venza. Volvé a intentar si se libera un lugar.",
+        true
+      );
+    case "email_mismatch":
+      throw new InviteAcceptanceError("La cuenta no coincide con la invitación. Ingresá con la cuenta que la recibió.", true);
+    case "unavailable":
+      throw new InviteAcceptanceError("La invitación ya se usó o fue cancelada.", false);
+    case "archived":
+      throw new InviteAcceptanceError("El grupo está archivado. Pedile a quien lo organiza que lo restaure.", false);
+    case "expired":
+      throw new InviteAcceptanceError("La invitación venció. Pedile un enlace nuevo a quien organiza el grupo.", false);
+    default:
+      throw new Error("No pudimos confirmar el acceso.");
   }
-
-  return {
-    acceptedInviteId: inviteId
-  };
 }
 
 export async function revokeOrganizationInvite(params: {

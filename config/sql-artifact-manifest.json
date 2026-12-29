@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "revision": "group_player_archive_20261228",
-  "sha256": "7ca4aae5d1d6015544a62f4984fdfb18ae9ba2a3593ca76245e5ad506be8d583",
+  "revision": "group_admin_invites_20261229",
+  "sha256": "fa41ea91666d337abb62a65842151992eb42c71b6c89ce03f1d9606645107041",
   "bucket": "groups-sql-artifacts",
-  "object": "7ca4aae5d1d6015544a62f4984fdfb18ae9ba2a3593ca76245e5ad506be8d583.json.gz"
+  "object": "fa41ea91666d337abb62a65842151992eb42c71b6c89ce03f1d9606645107041.json.gz"
 }

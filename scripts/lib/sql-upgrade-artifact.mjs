@@ -20,9 +20,11 @@ export const UPGRADE_MIGRATIONS = {
   venuesPermissionsDev: "venues-migrations/app_dev-permissions.sql",
   venuesPermissionsProd: "venues-migrations/app_prod-permissions.sql",
   matchDeleteDev: "match-delete-migrations/app_dev.sql",
-  matchDeleteProd: "match-delete-migrations/app_prod.sql"
+  matchDeleteProd: "match-delete-migrations/app_prod.sql",
+  adminInvitesDev: "admin-invites-migrations/app_dev.sql",
+  adminInvitesProd: "admin-invites-migrations/app_prod.sql"
 };
-const BASELINE_RELEASES = ["audit", "positions", "team-read", "venues", "match-delete"];
+const BASELINE_RELEASES = ["audit", "positions", "team-read", "venues", "match-delete", "admin-invites"];
 export const UPGRADE_FILES = [
   ...BASELINE_RELEASES.flatMap((release) => SQL_FILES.map((name) => `${release}-baseline/${name}`)),
   ...Object.values(UPGRADE_MIGRATIONS)

@@ -73,6 +73,27 @@ describe("invitaciones del equipo administrador", () => {
     expect(db.table("organization_invites")).toHaveLength(3);
   });
 
+  it("explica el cupo si otra pestaña reservó el último lugar después del conteo", async () => {
+    const { db, form } = fixture([active, { ...active, email: "dos@example.test" }]);
+    clients.server.mockResolvedValue({
+      ...db.client,
+      from(table: Parameters<typeof db.client.from>[0]) {
+        const query = db.client.from(table);
+        if (table === "organization_invites") {
+          const error = { code: "23514", message: "No hay cupo para otra invitación." };
+          vi.spyOn(query, "single").mockResolvedValue({
+            data: null, error, count: null
+          });
+        }
+        return query;
+      }
+    });
+    await expect(inviteOrganizationAdminAction(form)).rejects.toMatchObject({
+      digest: expect.stringContaining(encodeURIComponent("máximo de 4 administradores"))
+    });
+    expect(db.table("organization_invites")).toHaveLength(2);
+  });
+
   it("si la invitación se renueva durante la operación, no revoca el enlace vigente ni genera otro", async () => {
     const { db, form, getUserById } = fixture([{ ...expired, id: "renovada" }]);
     getUserById.mockImplementationOnce(async () => {

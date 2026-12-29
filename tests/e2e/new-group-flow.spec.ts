@@ -1,4 +1,4 @@
-import { request as http } from "@playwright/test";
+import { request as http, type Page } from "@playwright/test";
 
 import { getCurrentMatchDateInput } from "../../src/lib/match-datetime";
 import type { OrganizationStandingsResponse, UpdateMatchResultResponse } from "../../src/lib/query/types";
@@ -242,5 +242,66 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
     };
     await expectPublishedTeam("Negro", [white[0], ...black.slice(1)]);
     await expectPublishedTeam("Blanco", [black[0], ...white.slice(1)]);
+  });
+
+  await test.step("Dos pestañas disputan el último cupo de administración y se reutiliza al cancelar", async () => {
+    await disposableAdmin.assertSafe();
+    const path = `/admin/admins?org=${group.slug}`;
+    const [first, second, left, right] = ["uno", "dos", "tres", "cuatro"].map((name) => `${name}-${group.id}@example.test`);
+    const emailField = (tab: Page) => tab.getByLabel("Email del nuevo administrador", { exact: true });
+    const submit = (tab: Page) => tab.getByRole("button", { name: "Generar invitación", exact: true });
+    const cancellations = (tab: Page) => tab.getByRole("button", { name: "Cancelar invitación", exact: true });
+    const visibleInvite = (tab: Page, email: string) => tab.getByText(email, { exact: true });
+    const inviteRows = async () => {
+      const { data } = await client.from("organization_invites").select("email, status, invited_by")
+        .eq("organization_id", group.id).order("email").throwOnError();
+      return data;
+    };
+    const pending = (email: string) => ({ email, status: "pending", invited_by: userId });
+
+    // Con el creador y dos invitaciones vigentes queda exactamente un lugar libre.
+    await page.goto(path);
+    for (const email of [first, second]) {
+      await emailField(page).fill(email);
+      await submit(page).click();
+      await expect(visibleInvite(page, email)).toBeVisible();
+    }
+    const other = await context.newPage();
+    try {
+      await other.goto(path);
+      const attempts = [{ tab: page, email: left }, { tab: other, email: right }];
+      for (const { tab, email } of attempts) {
+        await expect(cancellations(tab)).toHaveCount(2);
+        await emailField(tab).fill(email);
+      }
+      await disposableAdmin.assertSafe();
+      const outcomes = await Promise.all(attempts.map(async ({ tab, email }) => {
+        await submit(tab).click();
+        const full = tab.getByRole("alert").filter({ hasText: "4 administradores" });
+        await expect(visibleInvite(tab, email).or(full)).toBeVisible();
+        return { tab, email, rejected: await full.isVisible() };
+      }));
+      expect(outcomes.filter(({ rejected }) => rejected)).toHaveLength(1);
+      const winner = outcomes.find(({ rejected }) => !rejected)!;
+      const loser = outcomes.find(({ rejected }) => rejected)!;
+      await expect(cancellations(winner.tab)).toHaveCount(3);
+      await expect(visibleInvite(loser.tab, loser.email)).toHaveCount(0);
+      expect(await inviteRows()).toEqual([first, second, winner.email].sort().map(pending));
+
+      await disposableAdmin.assertSafe();
+      await visibleInvite(winner.tab, winner.email).locator("..")
+        .getByRole("button", { name: "Cancelar invitación", exact: true }).click();
+      await expect(cancellations(winner.tab)).toHaveCount(2);
+      await expect(visibleInvite(winner.tab, winner.email)).toHaveCount(0);
+      await emailField(winner.tab).fill(loser.email);
+      await submit(winner.tab).click();
+      await expect(visibleInvite(winner.tab, loser.email)).toBeVisible();
+      await expect(cancellations(winner.tab)).toHaveCount(3);
+      expect(await inviteRows()).toEqual([first, second, left, right].sort().map((email) =>
+        email === winner.email ? { ...pending(email), status: "revoked" } : pending(email)
+      ));
+    } finally {
+      await other.close();
+    }
   });
 });
