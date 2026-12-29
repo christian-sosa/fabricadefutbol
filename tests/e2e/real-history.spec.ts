@@ -103,6 +103,7 @@ test("historial real pagina y filtra temporadas; ranking calcula ocho ausencias,
       await expect(page.getByLabel("Hasta", { exact: true })).toHaveValue(today);
       await expect(page.getByLabel("Ir al mes", { exact: true })).toHaveValue(month);
       await expect(date).toHaveAttribute("aria-pressed", "true");
+      await expect(detail).toBeInViewport({ ratio: 1 });
     };
     await detail.click();
     await expect(page).toHaveURL((url) => url.pathname === `/matches/${matches[12].id}`);
@@ -111,7 +112,8 @@ test("historial real pagina y filtra temporadas; ranking calcula ocho ausencias,
     await detail.click();
     await page.getByRole("link", { name: "Volver al calendario" }).click();
     await checkCalendar();
-    await expect(detail).toBeInViewport();
+    await page.reload();
+    await checkCalendar();
     await page.goto(`/matches/${matches[12].id}`);
     await expect(page.getByRole("main").getByText(group.slug, { exact: true })).toBeVisible();
   });

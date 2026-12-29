@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -58,6 +58,18 @@ export function MatchActivityCalendar({ matches, organizationSlug, season, today
   const visibleSelectedDay = selectedDay?.startsWith(visibleMonth) && activity.byDay.has(selectedDay) ? selectedDay : null;
   const dayMatches = visibleSelectedDay ? activity.byDay.get(visibleSelectedDay) ?? [] : [];
   const average = activity.weeklyAverage?.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  // A link can target the day before the streamed calendar is mounted.
+  // Wait for the panel on arrival, leaving a normal visit at the top.
+  const restoreDay = useRef(Boolean(visibleSelectedDay && query.get("day") === visibleSelectedDay));
+  useEffect(() => {
+    if (!restoreDay.current) return;
+    const frame = requestAnimationFrame(() => {
+      dayPanel.current?.focus({ preventScroll: true });
+      dayPanel.current?.scrollIntoView?.({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   function updateSelection(nextRange: typeof range, nextMonth: string, day: string | null) {
     const valid = isAllowed(nextRange.from, nextRange.to);

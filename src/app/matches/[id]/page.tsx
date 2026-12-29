@@ -92,7 +92,7 @@ export default async function MatchDetailPage({
   return (
     <div className="space-y-4">
       {groupKey ? <ActivePublicGroup name={details.organization?.name} slug={groupKey} /> : null}
-      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline" href={calendar?.day ? `${historyHref}#partidos-del-dia` : historyHref}>
+      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline" scroll={calendar?.day ? false : undefined} href={calendar?.day ? `${historyHref}#partidos-del-dia` : historyHref}>
         {resolvedSearchParams.view === "calendar" ? "Volver al calendario" : "Volver al historial"}
       </Link>
       {groupKey ? <OrganizationPublicNav className="lg:hidden" currentPath="/matches" organizationKey={groupKey} season={parseMatchHistorySeason(resolvedSearchParams.season)} /> : null}
