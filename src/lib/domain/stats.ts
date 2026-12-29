@@ -2,7 +2,8 @@ import type { Database } from "@/types/database";
 import type { PlayerComputedStats, PlayerRecentResult, TeamSide } from "@/types/domain";
 import { comparePlayerRanking } from "@/lib/domain/player-ranking";
 
-type PlayerRow = Omit<Database["public"]["Tables"]["players"]["Row"], "preferred_position" | "secondary_position">;
+type PlayerRow = Pick<Database["public"]["Tables"]["players"]["Row"],
+  "id" | "full_name" | "photo_path" | "photo_updated_at" | "current_rating" | "initial_rank" | "skill_level" | "display_order">;
 type MatchRow = Database["public"]["Tables"]["matches"]["Row"];
 type MatchResultRow = Database["public"]["Tables"]["match_result"]["Row"];
 type MatchPlayerStatsRow = Database["public"]["Tables"]["match_player_stats"]["Row"];
@@ -10,7 +11,7 @@ type MatchOutcome = "W" | "D" | "L";
 
 export type MatchWithTeams = {
   match: Pick<MatchRow, "id" | "organization_id" | "scheduled_at" | "status"> & Partial<MatchRow>;
-  result: MatchResultRow | null;
+  result: (Pick<MatchResultRow, "match_id" | "winner_team" | "mvp_player_id"> & Partial<MatchResultRow>) | null;
   teamAPlayerIds: string[];
   teamBPlayerIds: string[];
 };
@@ -68,7 +69,7 @@ function buildRecentResults(outcomes: MatchOutcome[]): PlayerRecentResult[] {
 export function calculatePlayerStats(params: {
   players: PlayerRow[];
   finishedMatches: MatchWithTeams[];
-  matchPlayerStats?: MatchPlayerStatsRow[];
+  matchPlayerStats?: Pick<MatchPlayerStatsRow, "player_id" | "goals" | "assists">[];
 }): PlayerComputedStats[] {
   const { players, finishedMatches, matchPlayerStats = [] } = params;
 

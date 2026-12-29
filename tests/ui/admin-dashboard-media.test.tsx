@@ -23,20 +23,54 @@ vi.mock("@/lib/auth/admin", () => ({
   getArchivedAdminOrganizations: async () => [],
   getOrganizationWriteAccess: async () => ({ canWrite: true })
 }));
-vi.mock("@/lib/queries/admin", () => ({
-  getAdminDashboardData: async () => ({
-    playersCount: 10, draftsCount: 0, confirmedCount: 0, finishedCount: 1, pendingResultsCount: 0,
-    draftMatch: null, nextMatch: null, pendingResult: null, latestMatches: []
-  })
-}));
+const dashboard = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/queries/admin", () => ({ getAdminDashboardData: dashboard }));
 vi.mock("@/lib/queries/public", () => ({ getOrganizationSeasons: async () => [] }));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: async () => ({ rpc: async () => ({ error: null }) })
 }));
 
+const base = { playersCount: 10, draftsCount: 0, confirmedCount: 0, finishedCount: 1,
+  pendingResultsCount: 0, draftMatch: null, pendingResult: null, nextMatch: null, repeatMatch: null, latestMatches: [] };
+describe("próximo paso en el panel", () => {
+  it("permite completar el primer 5 vs 5 con invitados y conserva el formato al ir a jugadores", async () => {
+    dashboard.mockResolvedValueOnce({ ...base, playersCount: 9, finishedCount: 0 });
+    render(await AdminDashboardPage({ searchParams: Promise.resolve({ org: "viernes", modality: "5v5" }) }));
+    expect(screen.getByRole("link", { name: /Continuar: cargar jugadores/ })).toHaveAttribute("href", "/admin/players?view=new&modality=5v5&org=viernes");
+    expect(screen.getByRole("link", { name: /con invitados/ })).toHaveAttribute("href", "/admin/matches/new?modality=5v5&org=viernes");
+  });
+
+  it("prioriza el resultado pendiente aunque ya haya un partido finalizado y otro confirmado", async () => {
+    const match = { id: "pendiente", status: "confirmed", scheduled_at: "2026-01-01T20:00:00Z", modality: "5v5" };
+    dashboard.mockResolvedValueOnce({ ...base, pendingResult: match, nextMatch: { ...match, id: "futuro" }, repeatMatch: { ...match, id: "anterior" } });
+    render(await AdminDashboardPage({ searchParams: Promise.resolve({ org: "viernes" }) }));
+    expect(screen.getByRole("link", { name: "Cargar resultado" })).toHaveAttribute("href", "/admin/matches/pendiente/result?org=viernes");
+    expect(screen.queryByRole("link", { name: "Repetir último partido" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["nextMatch", "Ver y compartir equipos", "/admin/matches/elegido?org=viernes"],
+    ["draftMatch", "Retomar borrador", "/admin/matches/elegido?org=viernes"],
+    ["repeatMatch", "Repetir último partido", "/admin/matches/new?repeat=elegido&org=viernes"]
+  ])("ofrece la acción específica de %s en lugar de repetir una fecha futura", async (field, label, href) => {
+    const match = { id: "elegido", status: "finished", scheduled_at: "2026-01-01T20:00:00Z", modality: "5v5" };
+    dashboard.mockResolvedValueOnce({ ...base, repeatMatch: { ...match, id: "anterior" }, [field]: match });
+    render(await AdminDashboardPage({ searchParams: Promise.resolve({ org: "viernes" }) }));
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+    if (field !== "repeatMatch") expect(screen.queryByRole("link", { name: "Repetir último partido" })).toBeNull();
+  });
+
+  it("sin una fecha anterior repetible no ofrece repetir", async () => {
+    dashboard.mockResolvedValueOnce({ ...base, repeatMatch: null });
+    render(await AdminDashboardPage({ searchParams: Promise.resolve({ org: "viernes" }) }));
+    expect(screen.queryByRole("link", { name: "Repetir último partido" })).toBeNull();
+  });
+});
+
 describe("portada del grupo en el panel", () => {
   it("muestra la portada al abrir personalización y reserva la carga para Cambiar imagen", async () => {
     const user = userEvent.setup();
+    dashboard.mockResolvedValueOnce(base);
     render(await AdminDashboardPage({ searchParams: Promise.resolve({ org: "viernes" }) }));
 
     const preview = screen.getByAltText("Imagen de Los viernes");

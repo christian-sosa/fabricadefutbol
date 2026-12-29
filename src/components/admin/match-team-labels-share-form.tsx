@@ -3,14 +3,12 @@
 import { useId, useState } from "react";
 import { useFormStatus } from "react-dom";
 
-import { Button } from "@/components/ui/button";
+import { WhatsAppShareButton } from "@/components/matches/whatsapp-share-button";
 import { Input } from "@/components/ui/input";
 import { ActionForm } from "@/components/ui/action-form";
 import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { formActionResult } from "@/lib/form-action-result";
-import { trackAnalyticsEvent } from "@/lib/analytics/client";
-import { GROWTH_EVENTS } from "@/lib/growth";
-import { buildWhatsAppShareUrl, getWhatsAppShareTarget, type MatchWhatsAppShareParams } from "@/lib/share";
+import type { MatchWhatsAppShareParams } from "@/lib/share";
 import { DEFAULT_TEAM_A_LABEL, DEFAULT_TEAM_B_LABEL, normalizeTeamLabel, TEAM_LABEL_MAX_LENGTH } from "@/lib/team-labels";
 
 type MatchTeamLabelsShareFormProps = {
@@ -19,6 +17,8 @@ type MatchTeamLabelsShareFormProps = {
   initialTeamALabel: string | null;
   initialTeamBLabel: string | null;
   matchUrl: string;
+  scheduledAt?: string;
+  location?: string | null;
   substitutes?: MatchWhatsAppShareParams["substitutes"];
 };
 
@@ -27,6 +27,8 @@ function MatchTeamLabelsFields({
   initialTeamALabel,
   initialTeamBLabel,
   matchUrl,
+  scheduledAt,
+  location,
   substitutes
 }: Omit<MatchTeamLabelsShareFormProps, "action">) {
   const { pending } = useFormStatus();
@@ -37,26 +39,6 @@ function MatchTeamLabelsFields({
   const savedTeamB = normalizeTeamLabel(initialTeamBLabel) ?? DEFAULT_TEAM_B_LABEL;
   const dirty = (normalizeTeamLabel(teamALabel) ?? DEFAULT_TEAM_A_LABEL) !== savedTeamA ||
     (normalizeTeamLabel(teamBLabel) ?? DEFAULT_TEAM_B_LABEL) !== savedTeamB;
-
-  const handleShare = () => {
-    if (pending || dirty) return;
-    const target = getWhatsAppShareTarget(window.navigator.userAgent);
-    trackAnalyticsEvent(GROWTH_EVENTS.matchShared, { source: "admin_match_detail" });
-
-    window.open(
-      buildWhatsAppShareUrl(
-        {
-          matchUrl,
-          teamAName: savedTeamA,
-          teamBName: savedTeamB,
-          substitutes
-        },
-        target
-      ),
-      "_blank",
-      "noopener,noreferrer"
-    );
-  };
 
   return (
     <>
@@ -96,9 +78,17 @@ function MatchTeamLabelsFields({
           Guardar nombres
         </FormSubmitButton>
         {canShare ? (
-          <Button aria-describedby={helpId} disabled={pending || dirty} onClick={handleShare} type="button">
-            Compartir en WhatsApp
-          </Button>
+          <WhatsAppShareButton
+            describedBy={helpId}
+            disabled={pending || dirty}
+            source="admin_match_detail"
+            matchUrl={matchUrl}
+            scheduledAt={scheduledAt}
+            location={location}
+            teamAName={savedTeamA}
+            teamBName={savedTeamB}
+            substitutes={substitutes}
+          />
         ) : null}
       </div>
     </>

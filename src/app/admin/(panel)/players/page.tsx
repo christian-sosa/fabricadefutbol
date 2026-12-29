@@ -22,7 +22,7 @@ import { PlayerInjuryBadge } from "@/components/ui/player-injury-badge";
 import { Select } from "@/components/ui/select";
 import { secondaryActionClass } from "@/components/ui/styles";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
-import { MATCH_MODALITIES } from "@/lib/constants";
+import { formatMatchModality, MATCH_MODALITIES, TEAM_SIZE_BY_MODALITY } from "@/lib/constants";
 import { DEFAULT_SKILL_LEVEL, formatSkillLevelLabel, SKILL_LEVEL_OPTIONS } from "@/lib/domain/skill-level";
 import { canArchiveGroupPlayers, getAdminPlayers } from "@/lib/queries/admin";
 import { withOrgQuery } from "@/lib/org";
@@ -36,7 +36,8 @@ const secondaryActionLinkClass = secondaryActionClass;
 const playersRosterGridColumns =
   "lg:grid-cols-[minmax(180px,1.2fr)_minmax(160px,0.8fr)_minmax(320px,1.6fr)_120px]";
 
-function PlayerArchiveForm({ organizationId, player }: {
+function PlayerArchiveForm({ organizationId, player, modality }: {
+  modality?: string;
   organizationId: string;
   player: Awaited<ReturnType<typeof getAdminPlayers>>[number];
 }) {
@@ -51,6 +52,7 @@ function PlayerArchiveForm({ organizationId, player }: {
       playerId={player.id}
     >
       {archive ? <PlayersRosterPendingStatus /> : null}
+      {modality ? <input name="modality" type="hidden" value={modality} /> : null}
       <input name="archived" type="hidden" value={archive ? "true" : "false"} />
       <input name="expectedUpdatedAt" type="hidden" value={player.updated_at} />
       <FormSubmitButton
@@ -84,7 +86,8 @@ export default async function AdminPlayersPage({
   ]);
   const players = canArchive ? allPlayers.filter((player) => player.active) : allPlayers;
   const archivedPlayers = canArchive ? allPlayers.filter((player) => !player.active) : [];
-  const playerCount = players.length === 1 ? "1 jugador" : `${players.length} jugadores`;
+  const activeCount = allPlayers.filter((player) => player.active).length;
+  const playerCount = activeCount === 1 ? "1 jugador" : `${activeCount} jugadores`;
   const error = resolvedSearchParams.error;
   const success = resolvedSearchParams.success;
   const formRenderKey = `${selectedOrganization.id}:${resolvedSearchParams.refresh ?? "base"}`;
@@ -95,9 +98,10 @@ export default async function AdminPlayersPage({
   const showEditRoster = !showCreateForm && !showArchive;
   const modality = MATCH_MODALITIES.find((value) => value === resolvedSearchParams.modality);
   const justAddedList = showEditRoster && resolvedSearchParams.from === "list" && Boolean(success);
-  const createHref = withOrgQuery(`/admin/players?view=new${modality ? `&modality=${modality}` : ""}`, selectedOrganization.slug);
-  const editHref = withOrgQuery("/admin/players?view=edit", selectedOrganization.slug);
-  const archiveHref = withOrgQuery("/admin/players?view=archive", selectedOrganization.slug);
+  const format = modality ? "&modality=" + modality : "";
+  const createHref = withOrgQuery("/admin/players?view=new" + format, selectedOrganization.slug);
+  const editHref = withOrgQuery("/admin/players?view=edit" + format, selectedOrganization.slug);
+  const archiveHref = withOrgQuery("/admin/players?view=archive" + format, selectedOrganization.slug);
   const matchHref = withOrgQuery(modality ? `/admin/matches/new?modality=${modality}` : "/admin/matches/new", selectedOrganization.slug);
 
   return (
@@ -111,7 +115,7 @@ export default async function AdminPlayersPage({
             <CardDescription className="mt-1">
               {canArchive
                 ? `${playerCount} en el plantel actual de ${selectedOrganization.name}.`
-                : `${playerCount} ${players.length === 1 ? "cargado" : "cargados"} en ${selectedOrganization.name}.`}
+                : `${playerCount} ${activeCount === 1 ? "activo" : "activos"} en ${selectedOrganization.name}.`}
             </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -129,6 +133,12 @@ export default async function AdminPlayersPage({
           </div>
         </div>
 
+        {showEditRoster && modality && !justAddedList ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Link className={primaryActionLinkClass} href={matchHref}>Armar partido de {formatMatchModality(modality)}</Link>
+            {activeCount < TEAM_SIZE_BY_MODALITY[modality] * 2 ? <p className="text-sm text-slate-300">Podés completar con invitados.</p> : null}
+          </div>
+        ) : null}
         {justAddedList ? (
           <div className="mt-4 flex flex-col gap-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -154,7 +164,7 @@ export default async function AdminPlayersPage({
           {archivedPlayers.length > 0 ? (
             <p className="mt-2 text-sm text-slate-300">Si el jugador ya estaba en el grupo, recuperá su ficha desde Archivados.</p>
           ) : null}
-          <BulkCreatePlayersForm key={selectedOrganization.id} existingNames={allPlayers.map((player) => player.full_name)}
+          <BulkCreatePlayersForm key={selectedOrganization.id} canArchive={canArchive} players={allPlayers.map(({ full_name, active }) => ({ full_name, active }))}
             modality={modality} organizationId={selectedOrganization.id} />
         </Card>
       ) : null}
@@ -205,7 +215,7 @@ export default async function AdminPlayersPage({
                       <PlayerAvatar hasPhoto={Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.id} size="sm" />
                       <span className="min-w-0 font-semibold text-slate-100 [overflow-wrap:anywhere]" id={`archived-name-${player.id}`}>{player.full_name}</span>
                     </div>
-                    <PlayerArchiveForm organizationId={selectedOrganization.id} player={player} />
+                    <PlayerArchiveForm modality={modality} organizationId={selectedOrganization.id} player={player} />
                   </li>
                 ))}
               </ul>
@@ -244,7 +254,7 @@ export default async function AdminPlayersPage({
             <PlayersRosterPendingStatus />
             <input name="organizationId" type="hidden" value={selectedOrganization.id} />
             {justAddedList ? <input name="from" type="hidden" value="list" /> : null}
-            {justAddedList && modality ? <input name="modality" type="hidden" value={modality} /> : null}
+            {modality ? <input name="modality" type="hidden" value={modality} /> : null}
             <FormSubmitButton pendingLabel="Guardando planilla…">Guardar toda la planilla</FormSubmitButton>
           </ActionForm>
 
@@ -270,6 +280,7 @@ export default async function AdminPlayersPage({
                 <div className="min-w-0 space-y-1">
                   <label className="flex h-4 items-center justify-between gap-2 text-xs leading-4 text-slate-300" htmlFor={`player-name-${player.id}`}>
                     Nombre
+                    {!player.active ? <span className="text-amber-200">Fuera del plantel</span> : null}
                     {player.is_injured ? <PlayerInjuryBadge className="h-4 shrink-0 border-0 bg-transparent p-0 leading-4" /> : null}
                   </label>
                   <div className="flex items-center gap-2">
@@ -303,6 +314,7 @@ export default async function AdminPlayersPage({
                       className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
                     >
                       <input name="organizationId" type="hidden" value={selectedOrganization.id} />
+                      {modality ? <input name="modality" type="hidden" value={modality} /> : null}
                       <input name="playerId" type="hidden" value={player.id} />
                       <PhotoUploadInput compact />
                       <FormSubmitButton className="w-full sm:w-auto" pendingLabel="Subiendo…" variant="secondary">
@@ -315,6 +327,7 @@ export default async function AdminPlayersPage({
                     <div className="flex flex-wrap items-start gap-2">
                       <PlayerStatusForm action={setPlayerInjuryFormAction} organizationId={selectedOrganization.id} playerId={player.id}>
                         <PlayersRosterPendingStatus />
+                        {modality ? <input name="modality" type="hidden" value={modality} /> : null}
                         <input name="isInjured" type="hidden" value={player.is_injured ? "false" : "true"} />
                         <FormSubmitButton
                           aria-describedby="player-injury-help"
@@ -326,13 +339,14 @@ export default async function AdminPlayersPage({
                           {player.is_injured ? "Marcar recuperado" : "Marcar lesionado"}
                         </FormSubmitButton>
                       </PlayerStatusForm>
-                      {canArchive ? <PlayerArchiveForm organizationId={selectedOrganization.id} player={player} /> : null}
+                      {canArchive ? <PlayerArchiveForm modality={modality} organizationId={selectedOrganization.id} player={player} /> : null}
                       <form action={deletePlayerAction} className={canArchive ? "flex w-full flex-wrap items-center gap-2 border-t border-slate-700 pt-3" : undefined}>
                         <input name="organizationId" type="hidden" value={selectedOrganization.id} />
+                        {modality ? <input name="modality" type="hidden" value={modality} /> : null}
                         <input name="deletePlayerId" type="hidden" value={player.id} />
                         <ConfirmSubmitButton
                           className="px-3 text-xs"
-                          confirmMessage={`¿Querés eliminar a ${player.full_name}? Si no tiene historial, la ficha se borrará de forma permanente.`}
+                          confirmMessage={`¿Querés eliminar a ${player.full_name}? Si tiene historial, quedará fuera del plantel y conservará sus partidos y estadísticas. Si no tiene historial, la ficha se borrará de forma permanente.`}
                           label="Eliminar"
                           variant="danger"
                         />

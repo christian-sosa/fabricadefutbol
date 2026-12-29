@@ -82,6 +82,27 @@ describe("planilla de jugadores", () => {
     expect(screen.getByText(/recuperá.*Archivados/i)).toBeVisible();
   });
 
+  it("conserva la modalidad entre pantallas y detalla los activos al pegar una lista con archivados", async () => {
+    mocks.canArchive.mockResolvedValue(true);
+    mocks.players.mockResolvedValue([{ ...players[0], active: false }, players[1]]);
+    const user = userEvent.setup();
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "new", modality: "5v5" }) }));
+    expect(screen.getByRole("link", { name: "Plantel actual" })).toHaveAttribute("href", "/admin/players?view=edit&modality=5v5&org=viernes");
+    expect(screen.getByRole("link", { name: "Archivados (1)" })).toHaveAttribute("href", "/admin/players?view=archive&modality=5v5&org=viernes");
+    await user.click(screen.getByRole("textbox", { name: "Nombres de jugadores, uno por línea" }));
+    await user.paste("Ana Pérez\nLuz Díaz\nNico Paz\nnico paz");
+    expect(screen.getByRole("status", { name: "Vista previa de la lista" })).toHaveTextContent(/1 jugador nuevo.*2 activos/);
+    expect(screen.getByText(/Ana Pérez.*Primero guardá.*Después.*Archivados/i)).toBeVisible();
+  });
+
+  it("al volver al plantel permite completar el partido con invitados sin cambiar de modalidad", async () => {
+    render(await AdminPlayersPage({ searchParams: Promise.resolve({ view: "edit", modality: "5v5" }) }));
+    expect(screen.getByRole("link", { name: "Armar partido de 5 vs 5" })).toHaveAttribute("href", "/admin/matches/new?modality=5v5&org=viernes");
+    expect(screen.getByText("Podés completar con invitados.")).toBeVisible();
+    const form = screen.getByRole("button", { name: "Guardar toda la planilla" }).closest("form")!;
+    expect(new FormData(form).get("modality")).toBe("5v5");
+  });
+
   it("protege las ediciones, distingue eliminar de archivar y conserva la versión de la ficha al confirmar", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);

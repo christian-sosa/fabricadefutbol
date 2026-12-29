@@ -68,8 +68,9 @@ export function SeasonFilterLinks({ basePath, currentSeason, organizationSlug, s
   );
 }
 
-export function SeasonToolbar({ matchCount, children, ...filter }: SeasonFilterLinksProps & {
+export function SeasonToolbar({ matchCount, countNote, children, ...filter }: SeasonFilterLinksProps & {
   matchCount?: number | null;
+  countNote?: string;
   children: ReactNode;
 }) {
   const period = filter.currentSeason === "all" ? "Todas las temporadas"
@@ -82,7 +83,9 @@ export function SeasonToolbar({ matchCount, children, ...filter }: SeasonFilterL
       <div aria-live="polite" className="col-start-1 row-start-2 flex flex-wrap items-baseline gap-x-2 text-sm sm:col-span-2 sm:justify-between">
         <span className="font-semibold text-slate-100">{period}</span>
         {matchCount != null ? (
-          <span className="text-xs tabular-nums text-slate-400 sm:text-sm">{matchCount} {matchCount === 1 ? "partido" : "partidos"}</span>
+          <span className="text-xs tabular-nums text-slate-400 sm:text-sm">
+            {matchCount} {matchCount === 1 ? "partido" : "partidos"}{countNote ? ` · ${countNote}` : ""}
+          </span>
         ) : null}
       </div>
     </div>

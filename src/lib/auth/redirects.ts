@@ -1,5 +1,5 @@
 export function resolveSafeNextPath(next: string | null | undefined, fallback = "/admin") {
-  if (!next) return fallback;
+  if (!next || typeof next !== "string") return fallback;
   if (!next.startsWith("/")) return fallback;
   if (next.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(next)) return fallback;
 

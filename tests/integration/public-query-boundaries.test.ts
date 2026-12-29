@@ -11,7 +11,7 @@ vi.mock("next/headers", () => ({ cookies }));
 vi.mock("next/cache", () => ({ unstable_noStore: vi.fn() }));
 
 import {
-  getHomeSummary, getMatchCalendarActivity, getMatchDetails, getMatchHistoryCards,
+  getHomeSummary, getLandingSummary, getMatchCalendarActivity, getMatchDetails, getMatchHistoryCards,
   getMatchHistoryCardsPage, getOrganizationSeasons, getPlayerDetails, getPlayersWithStats,
   getPublicOrganizations, getRankingPlayers, getUpcomingConfirmedMatches,
   refreshOrganizationPublicSnapshot, resolvePublicOrganization
@@ -78,6 +78,33 @@ describe("public query boundaries", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("shows the landing counts and next match without loading teams or standings", async () => {
+    const fake = annualData();
+    await fake.client.from("matches").insert([
+      match("later", annual.id, { status: "confirmed", scheduled_at: "2027-01-07T17:00:00Z" }),
+      match("next", annual.id, { status: "confirmed", scheduled_at: "2027-01-03T17:00:00Z" }),
+      match("cancelled", annual.id, { status: "cancelled" })
+    ]);
+    const reads = observePublicReads(fake.client);
+    publicClient.mockReturnValue(reads.client);
+    expect(await getLandingSummary(null)).toEqual({ totalPlayers: 0, totalFinishedMatches: 0, upcomingMatches: [] });
+    expect(reads.tables).toEqual([]);
+    expect(await getLandingSummary(ORG_ID)).toEqual({
+      totalPlayers: 1, totalFinishedMatches: 2, upcomingMatches: [expect.objectContaining({ id: "next" })]
+    });
+    expect(reads.tables.sort()).toEqual(["matches", "matches", "public_players"]);
+  });
+
+  it("pages simultaneous matches deterministically by id after sporting date", async () => {
+    publicClient.mockReturnValue(createFakeSupabase({ matches: [
+      match("c"), match("b"), match("a"), match("later", annual.id, { scheduled_at: "2026-12-22T20:00:00Z" })
+    ] }).client);
+    const first = await getMatchHistoryCardsPage(ORG_ID, { season: "all", pageSize: 2 });
+    const second = await getMatchHistoryCardsPage(ORG_ID, { season: "all", pageSize: 2, page: 2 });
+    expect(first.matches.map((row) => row.id)).toEqual(["later", "a"]);
+    expect(second.matches.map((row) => row.id)).toEqual(["b", "c"]);
+  });
+
   it("keeps every public entry point and nested helper on the anonymous client and public player view", async () => {
     const reads = observePublicReads(annualData().client);
     publicClient.mockReturnValue(reads.client);
@@ -111,9 +138,9 @@ describe("public query boundaries", () => {
     const fromCookie = await resolvePublicOrganization();
     expect(fromCookie.selectedOrganization?.id).toBe(UNLISTED_ID);
     expect(fromCookie.organizations.map((row) => row.id)).toEqual([ORG_ID]);
-    cookies.mockResolvedValue({ get: () => undefined });
-    expect((await resolvePublicOrganization("archivado")).selectedOrganization?.id).toBe(ORG_ID);
-    expect((await resolvePublicOrganization("privado")).selectedOrganization?.id).toBe(ORG_ID);
+    for (const key of ["archivado", "privado", "inexistente", ""]) {
+      expect((await resolvePublicOrganization(key)).selectedOrganization).toBeNull();
+    }
     expect(authenticatedClient).not.toHaveBeenCalled();
   });
 
@@ -172,7 +199,13 @@ describe("public query boundaries", () => {
   });
 
   it("reads the source revision before rebuilding and sends only the authenticated CAS write", async () => {
-    const reads = observePublicReads(annualData().client); publicClient.mockReturnValue(reads.client);
+    const fake = annualData();
+    await fake.client.from("matches").insert([match("cancelled", annual.id, { status: "cancelled", scheduled_at: "2026-12-22T20:00:00Z" })]);
+    await fake.client.from("match_player_stats").insert([
+      { match_id: "annual-match", player_id: player.id, goals: 2, assists: 0 },
+      { match_id: "previous-match", player_id: player.id, goals: 1, assists: 0 }
+    ]);
+    const reads = observePublicReads(fake.client); publicClient.mockReturnValue(reads.client);
     const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
     const from = vi.fn(() => { throw new Error("Snapshot writer attempted a table operation"); });
     authenticatedClient.mockResolvedValue({ rpc, from });
@@ -182,8 +215,12 @@ describe("public query boundaries", () => {
     expect(from).not.toHaveBeenCalled();
     expect(rpc).toHaveBeenCalledExactlyOnceWith("write_group_public_snapshot", expect.objectContaining({ p_organization_id: ORG_ID, p_expected_revision: 7 }));
     const candidate = rpc.mock.calls[0][1].p_payload;
-    expect(candidate.summary.topPlayers[0].current_rating).toBe(1080);
-    expect(candidate.standings[0]).toMatchObject({ currentRating: 1250, isInjured: true, isAbsent: false, matchesPlayed: 2 });
+    expect(reads.tables.filter((table) => table === "team_option_players")).toHaveLength(1);
+    expect(candidate.matchHistory.map((item: { id: string }) => item.id)).toEqual(["cancelled", "annual-match", "previous-match"]);
+    expect(candidate.matchHistory[1]).toMatchObject({ scoreA: 2, scoreB: 0, winnerTeam: "A" });
+    expect(candidate.summary).toMatchObject({ totalPlayers: 1, totalFinishedMatches: 2 });
+    expect(candidate.summary.topPlayers[0]).toMatchObject({ current_rating: 1080, matches_played: 1 });
+    expect(candidate.standings[0]).toMatchObject({ currentRating: 1250, isInjured: true, isAbsent: false, matchesPlayed: 2, goals: 3, mvpCount: 2 });
   });
 
   it("lee una sola vez el plantel, partidos y actas por actualización sin mezclar temporadas ni cancelados", async () => {
@@ -340,7 +377,7 @@ describe("public query boundaries", () => {
         if (table === "match_result") await resultGate;
         const rows = tables[table];
         if (!rows) throw new Error(`Unexpected standings read: ${table}`);
-        return Response.json(table === "organization_seasons" ? rows[0] : rows);
+        return Response.json(rows);
       } }
     });
     publicClient.mockReturnValue(client);

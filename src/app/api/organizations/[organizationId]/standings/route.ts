@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getPublicApiErrorMessage, logPublicApiError } from "@/lib/api-errors";
-import { getPlayersWithStats } from "@/lib/queries/public";
+import { getRankingWithMatchCount } from "@/lib/queries/public";
 import { logInfo } from "@/lib/observability/log";
 
 const PUBLIC_CACHE_HEADER = "private, no-store";
@@ -20,15 +20,14 @@ export async function GET(
   try {
     const startedAt = performance.now();
     const { searchParams } = new URL(request.url);
-    const standings = await getPlayersWithStats(organizationId, {
-      season: searchParams.get("season") ?? "current"
-    });
+    const { players: standings, matchCount } = await getRankingWithMatchCount(organizationId, searchParams.get("season") ?? "current");
     const durationMs = Number((performance.now() - startedAt).toFixed(1));
     logInfo("public.standings.read", { durationMs, rowCount: standings.length,
       seasonMode: searchParams.get("season") === "all" ? "all" : "season" });
     return NextResponse.json({
       organizationId,
-      standings
+      standings,
+      matchCount
     }, {
       headers: {
         "Cache-Control": PUBLIC_CACHE_HEADER,

@@ -1,4 +1,6 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { DeleteMatchForm } from "@/components/admin/delete-match-form";
+import { act, render, screen, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, focusManager, onlineManager, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +20,9 @@ function setup() {
 }
 const players = [{ playerId: "original", playerName: "Original" }] as PlayerComputedStats[];
 const updatedPlayers = [{ playerId: "updated", playerName: "Actualizado" }] as PlayerComputedStats[];
+function ranking(standings = players, organizationId = "group-1") {
+  return { organizationId, standings, matchCount: 8 };
+}
 function matches(organizationId = "group-1"): OrganizationMatchesResponse {
   return { organizationId, matches: [], pagination: { page: 1, pageSize: 10, totalCount: 20, totalPages: 2, hasNextPage: true, hasPreviousPage: false } };
 }
@@ -25,19 +30,47 @@ function matches(organizationId = "group-1"): OrganizationMatchesResponse {
 afterEach(() => { clients.forEach((client) => client.clear()); clients.length = 0; onlineManager.setOnline(true); focusManager.setFocused(undefined); });
 
 describe("public query lifecycle", () => {
+  it("conserva el ranking al cancelar y descarta solo los datos del grupo al confirmar el borrado", async () => {
+    const { client, wrapper } = setup();
+    client.setDefaultOptions({ queries: { gcTime: Infinity } });
+    const standings = organizationQueryKeys.standings("group-1");
+    const history = organizationQueryKeys.matchesPage("group-1", 2, 10, "2025");
+    const other = organizationQueryKeys.standings("group-2");
+    client.setQueryData(standings, ranking());
+    client.setQueryData(history, matches());
+    client.setQueryData(other, ranking(players, "group-2"));
+    const user = userEvent.setup();
+    const action = vi.fn(async () => {});
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      render(<DeleteMatchForm action={action} confirmMessage="¿Borrar?" organizationId="group-1" />, { wrapper });
+      const button = screen.getByRole("button", { name: "Borrar partido" });
+      await user.click(button);
+      expect(action).not.toHaveBeenCalled();
+      expect(client.getQueryData(standings)).toEqual(ranking());
+      await user.click(button);
+      expect(action).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData(standings)).toBeUndefined();
+      expect(client.getQueryData(history)).toBeUndefined();
+      expect(client.getQueryData(other)).toEqual(ranking(players, "group-2"));
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("reuses fresh browser data when moving between layouts with separate providers", () => {
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     const firstVisit = renderHook(() => useOrganizationStandingsQuery({
-      organizationId: "group-navigation", initialData: players
+      organizationId: "group-navigation", initialData: ranking(players, "group-navigation")
     }), { wrapper: ReactQueryProvider });
-    expect(firstVisit.result.current.data).toEqual(players);
+    expect(firstVisit.result.current.data).toEqual(ranking(players, "group-navigation"));
     firstVisit.unmount();
 
     const returnVisit = renderHook(() => useOrganizationStandingsQuery({
       organizationId: "group-navigation"
     }), { wrapper: ReactQueryProvider });
-    expect(returnVisit.result.current.data).toEqual(players);
+    expect(returnVisit.result.current.data).toEqual(ranking(players, "group-navigation"));
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -95,19 +128,19 @@ describe("public query lifecycle", () => {
 
   it("revalidates an old ranking on return even when the cache already has initial data", async () => {
     const { client, wrapper } = setup();
-    client.setQueryData(organizationQueryKeys.standings("group-1"), players, { updatedAt: Date.now() - 120_000 });
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ standings: updatedPlayers }));
+    client.setQueryData(organizationQueryKeys.standings("group-1"), ranking(players), { updatedAt: Date.now() - 120_000 });
+    const fetcher = vi.fn().mockResolvedValue(Response.json(ranking(updatedPlayers)));
     vi.stubGlobal("fetch", fetcher);
-    const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1", initialData: players }), { wrapper });
-    await waitFor(() => expect(result.current.data).toEqual(updatedPlayers));
+    const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1", initialData: ranking(players) }), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual(ranking(updatedPlayers)));
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it("keeps fresh data without an unnecessary mount request", () => {
     const { wrapper } = setup();
     const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
-    const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1", initialData: players }), { wrapper });
-    expect(result.current.data).toEqual(players);
+    const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1", initialData: ranking(players) }), { wrapper });
+    expect(result.current.data).toEqual(ranking(players));
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -115,37 +148,37 @@ describe("public query lifecycle", () => {
     const { client, wrapper } = setup();
     const before = [{ ...players[0], isAbsent: false }];
     const after = [{ ...players[0], isAbsent: true }];
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ standings: after }));
+    const fetcher = vi.fn().mockResolvedValue(Response.json(ranking(after)));
     vi.stubGlobal("fetch", fetcher);
-    const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1", initialData: before }), { wrapper });
+    const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1", initialData: ranking(before) }), { wrapper });
     expect(fetcher).not.toHaveBeenCalled();
     act(() => {
       focusManager.setFocused(false);
-      client.setQueryData(organizationQueryKeys.standings("group-1"), before, { updatedAt: Date.now() - 120_000 });
+      client.setQueryData(organizationQueryKeys.standings("group-1"), ranking(before), { updatedAt: Date.now() - 120_000 });
       focusManager.setFocused(true);
     });
-    await waitFor(() => expect(result.current.data).toEqual(after));
+    await waitFor(() => expect(result.current.data).toEqual(ranking(after)));
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it("recovers an expired query when connection returns", async () => {
     const { client, wrapper } = setup();
-    client.setQueryData(organizationQueryKeys.standings("group-1"), players, { updatedAt: Date.now() - 120_000 });
+    client.setQueryData(organizationQueryKeys.standings("group-1"), ranking(players), { updatedAt: Date.now() - 120_000 });
     onlineManager.setOnline(false);
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ standings: updatedPlayers })); vi.stubGlobal("fetch", fetcher);
+    const fetcher = vi.fn().mockResolvedValue(Response.json(ranking(updatedPlayers))); vi.stubGlobal("fetch", fetcher);
     const { result } = renderHook(() => useOrganizationStandingsQuery({ organizationId: "group-1" }), { wrapper });
-    expect(result.current.data).toEqual(players);
+    expect(result.current.data).toEqual(ranking(players));
     expect(fetcher).not.toHaveBeenCalled();
     act(() => { onlineManager.setOnline(true); });
-    await waitFor(() => expect(result.current.data).toEqual(updatedPlayers));
+    await waitFor(() => expect(result.current.data).toEqual(ranking(updatedPlayers)));
   });
 
   it.each(["group", "season"])("never presents another ranking after a %s change", (change) => {
     const { wrapper } = setup();
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-    const { result, rerender } = renderHook(({ organizationId, season, initialData }: { organizationId: string; season: string; initialData?: PlayerComputedStats[] }) =>
+    const { result, rerender } = renderHook(({ organizationId, season, initialData }: { organizationId: string; season: string; initialData?: ReturnType<typeof ranking> }) =>
       useOrganizationStandingsQuery({ organizationId, season, initialData }), {
-      wrapper, initialProps: { organizationId: "group-1", season: "current", initialData: players as PlayerComputedStats[] | undefined }
+      wrapper, initialProps: { organizationId: "group-1", season: "current", initialData: ranking() as ReturnType<typeof ranking> | undefined }
     });
     rerender({ organizationId: change === "group" ? "group-2" : "group-1", season: change === "season" ? "all" : "current", initialData: undefined });
     expect(result.current.data).toBeUndefined();

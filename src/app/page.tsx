@@ -1,12 +1,14 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { TrackedLink } from "@/components/analytics/tracked-link";
+import { ActivePublicGroup } from "@/components/groups/active-public-group";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { GROWTH_EVENTS } from "@/lib/growth";
 import { formatMatchDateTime } from "@/lib/match-datetime";
 import { withOrgQuery, withPublicQuery } from "@/lib/org";
-import { getHomeSummary, getViewerAdminOrganizations, resolvePublicOrganization } from "@/lib/queries/public";
+import { getLandingSummary, getViewerAdminOrganizations, resolvePublicOrganization } from "@/lib/queries/public";
 import { formatRendimiento } from "@/lib/utils";
 import { buildPublicMetadata, buildSiteJsonLd, HOME_DESCRIPTION, HOME_TITLE } from "@/lib/seo";
 
@@ -39,19 +41,57 @@ const exampleRankingPreview = [
   { name: "Diego", rendimiento: 960, matchesPlayed: 54 }
 ] as const;
 
+async function LandingGroup({ org }: { org?: string }) {
+  const [{ organizations, selectedOrganization, summary }, viewerAdminOrganizations] = await Promise.all([
+    resolvePublicOrganization(org).then(async (group) => ({
+      ...group,
+      summary: await getLandingSummary(group.selectedOrganization?.id ?? null)
+    })),
+    getViewerAdminOrganizations()
+  ]);
+  const nextMatch = summary.upcomingMatches[0];
+
+  return (
+    <>
+      <div className="mt-5">
+        {org && selectedOrganization ? <ActivePublicGroup name={selectedOrganization.name} slug={selectedOrganization.slug} /> : null}
+        {org != null && !selectedOrganization ? <p className="mb-3 text-sm text-amber-200">No encontramos este grupo.</p> : null}
+        <OrganizationSwitcher
+          basePath="/groups"
+          currentOrganizationSlug={selectedOrganization?.slug}
+          label="Grupos públicos"
+          organizations={organizations}
+          quickOrganizations={viewerAdminOrganizations}
+        />
+      </div>
+      {selectedOrganization ? (
+        <div className="mt-5 flex flex-col gap-4 border-t border-slate-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm text-slate-300">{summary.totalPlayers} jugadores · {summary.totalFinishedMatches} partidos jugados</p>
+            {nextMatch ? (
+              <Link className="mt-2 inline-flex min-h-11 items-center text-sm text-slate-200 underline underline-offset-4" href={withOrgQuery(`/matches/${nextMatch.id}`, selectedOrganization.slug)}>
+                Próximo: {formatMatchDateTime(nextMatch.scheduled_at)} · {nextMatch.modality}
+              </Link>
+            ) : null}
+          </div>
+          <Link
+            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-900"
+            href={withOrgQuery("/groups", selectedOrganization.slug)}
+          >
+            Ver grupo →
+          </Link>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export default async function HomePage({
   searchParams
 }: {
   searchParams: Promise<{ org?: string }>;
 }) {
-  const resolvedSearchParams = await searchParams;
-  const [{ organizations, selectedOrganization }, viewerAdminOrganizations] = await Promise.all([
-    resolvePublicOrganization(resolvedSearchParams.org, { defaultContext: "home" }),
-    getViewerAdminOrganizations()
-  ]);
-  const summary = await getHomeSummary(selectedOrganization?.id ?? null);
-  const selectedOrganizationSlug = selectedOrganization?.slug ?? null;
-  const nextMatch = summary.upcomingMatches[0];
+  const { org } = await searchParams;
 
   return (
     <div className="space-y-10 md:space-y-14">
@@ -146,33 +186,9 @@ export default async function HomePage({
               Soy admin: ingresar
             </Link>
           </div>
-          <div className="mt-5">
-            <OrganizationSwitcher
-              basePath="/groups"
-              currentOrganizationSlug={selectedOrganization?.slug}
-              label="Grupos públicos"
-              organizations={organizations}
-              quickOrganizations={viewerAdminOrganizations}
-            />
-          </div>
-          {selectedOrganization ? (
-            <div className="mt-5 flex flex-col gap-4 border-t border-slate-800 pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="text-sm text-slate-300">{summary.totalPlayers} jugadores · {summary.totalFinishedMatches} partidos jugados</p>
-                {nextMatch ? (
-                  <Link className="mt-2 inline-flex min-h-11 items-center text-sm text-slate-200 underline underline-offset-4" href={withOrgQuery(`/matches/${nextMatch.id}`, selectedOrganizationSlug)}>
-                    Próximo: {formatMatchDateTime(nextMatch.scheduled_at)} · {nextMatch.modality}
-                  </Link>
-                ) : null}
-              </div>
-              <Link
-                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-900"
-                href={withOrgQuery("/groups", selectedOrganization.slug)}
-              >
-                Ver grupo →
-              </Link>
-            </div>
-          ) : null}
+          <Suspense fallback={<p className="mt-5 min-h-24 text-sm text-slate-400" role="status">Cargando grupos…</p>}>
+            <LandingGroup org={org} />
+          </Suspense>
         </Card>
       </section>
 
@@ -192,11 +208,11 @@ export default async function HomePage({
             className="inline-flex min-h-11 items-center text-slate-300 underline underline-offset-4 hover:text-white"
             eventName={GROWTH_EVENTS.ctaClicked}
             eventProperties={{ cta: "guides", source: "home_bottom" }}
-            href={withPublicQuery("/guides", { organizationKey: selectedOrganizationSlug })}
+            href={withPublicQuery("/guides", { organizationKey: org })}
           >
             Ver guías
           </TrackedLink>
-          <Link className="inline-flex min-h-11 items-center text-slate-300 underline underline-offset-4 hover:text-white" href={withPublicQuery("/help", { organizationKey: selectedOrganizationSlug })}>
+          <Link className="inline-flex min-h-11 items-center text-slate-300 underline underline-offset-4 hover:text-white" href={withPublicQuery("/help", { organizationKey: org })}>
             Leer ayuda
           </Link>
         </div>

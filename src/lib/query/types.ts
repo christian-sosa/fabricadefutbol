@@ -3,6 +3,7 @@ import type { MatchModality, MatchStatus, PlayerComputedStats, WinnerTeam } from
 export type OrganizationStandingsResponse = {
   organizationId: string;
   standings: PlayerComputedStats[];
+  matchCount: number | null;
 };
 
 export type SeasonFilterValue = "current" | "all" | string;

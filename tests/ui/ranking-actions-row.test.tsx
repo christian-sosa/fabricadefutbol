@@ -11,6 +11,7 @@ describe("RankingActionsRow", () => {
   it("mantiene compartir ranking en la misma fila de acciones que los filtros", () => {
     render(
       <RankingActionsRow
+        baseUrl="https://example.test"
         currentSeason="current"
         groupName="La cantera de LQ"
         organizationSlug="la-cantera-de-lq"
@@ -42,7 +43,7 @@ describe("RankingActionsRow", () => {
     [closedId, closedId, "Temporada 2025"]
   ])("comparte el período %s y el grupo que se ven en pantalla", (currentSeason, expected, label) => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
-    render(<RankingActionsRow currentSeason={currentSeason} groupName="Mi grupo" organizationSlug="mi-grupo"
+    render(<RankingActionsRow baseUrl="https://example.test" currentSeason={currentSeason} groupName="Mi grupo" organizationSlug="mi-grupo"
       matchCount={1} seasons={["2026", "2025"].map((year) => ({
         id: year === "2026" ? activeId : closedId, label: `Temporada ${year}`, startsAt: `${year}-01-01`, endsAt: `${year}-12-31`,
         durationMonths: 12, status: year === "2026" ? "active" : "closed"
@@ -50,6 +51,7 @@ describe("RankingActionsRow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Compartir ranking" }));
     const message = new URL(String(open.mock.calls[0][0])).searchParams.get("text")!;
     const ranking = new URL(message.split("\n").at(-1)!);
+    expect(ranking.origin).toBe("https://example.test");
     expect(ranking.pathname).toBe("/ranking");
     expect(ranking.searchParams.get("org")).toBe("mi-grupo");
     expect(message).toContain(label);

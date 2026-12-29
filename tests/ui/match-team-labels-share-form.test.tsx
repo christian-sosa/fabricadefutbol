@@ -28,6 +28,7 @@ describe("nombres guardados al compartir", () => {
     // Even if refreshed props already match the edit, pending must independently block sharing.
     view.rerender(<MatchTeamLabelsShareForm action={action} canShare initialTeamALabel="Rojos" initialTeamBLabel="Blanco" matchUrl={matchUrl} />);
     expect(screen.getByRole("button", { name: "Compartir en WhatsApp" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copiar mensaje" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Compartir en WhatsApp" }));
     expect(open).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent("Guardando nombres");
@@ -47,6 +48,7 @@ describe("nombres guardados al compartir", () => {
     await user.type(screen.getByLabelText("Nombre del primer equipo"), "Rojos");
     expect(screen.getByRole("button", { name: "Compartir en WhatsApp" })).toBeDisabled();
     expect(screen.getByText(/Tenés cambios sin guardar/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copiar mensaje" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Compartir en WhatsApp" }));
     expect(open).toHaveBeenCalledOnce();
   });

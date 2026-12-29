@@ -152,14 +152,18 @@ describe("RankingTableQuery", () => {
   it("conserva el ranking disponible y permite reintentar un error de actualización", async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ error: "Sin conexión" }, { status: 503 }))
-      .mockResolvedValueOnce(Response.json({ standings: [players[2]] }));
+      .mockResolvedValueOnce(Response.json({ organizationId: "org-1", standings: [players[2]], matchCount: 11 }));
     vi.stubGlobal("fetch", fetcher);
-    const client = render(<RankingTableQuery initialPlayers={players} organizationId="org-1" />);
+    const client = render(<RankingTableQuery initialPlayers={players} initialMatchCount={10} organizationId="org-1" season="all"
+      toolbar={{ groupName: "Mi grupo", organizationSlug: "mi-grupo", seasons: [], baseUrl: "https://example.test" }} />);
     await act(() => client.invalidateQueries());
     expect(await screen.findByRole("alert")).toHaveTextContent("últimos datos disponibles");
+    expect(screen.getByText("10 partidos")).toBeVisible();
     expect(getBodyRows()[0]).toHaveTextContent("GonzaMastro");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     await waitFor(() => expect(getBodyRows()[0]).toHaveTextContent("Gabi Lamine"));
+    expect(screen.getByText("11 partidos")).toBeVisible();
+    expect(screen.queryByText("10 partidos")).not.toBeInTheDocument();
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

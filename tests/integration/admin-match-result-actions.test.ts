@@ -62,7 +62,7 @@ vi.mock("@/lib/domain/match-workflow", () => ({
   saveMatchResult: saveMatchResultMock
 }));
 
-import { confirmOptionAction, saveResultAction, updateMatchAction } from "@/app/admin/(panel)/matches/[id]/actions";
+import { confirmOptionAction, deleteMatchAction, saveResultAction, updateMatchAction } from "@/app/admin/(panel)/matches/[id]/actions";
 import { createFakeSupabase } from "../helpers/fake-supabase";
 
 describe("admin match result actions", () => {
@@ -119,14 +119,33 @@ describe("admin match result actions", () => {
     expect(refreshOrganizationPublicSnapshotSafeMock).not.toHaveBeenCalled();
   });
 
-  it("vuelve al listado editable de partidos despues de cargar un resultado", async () => {
+  function resultForm(scoreA: string, scoreB: string) {
     const formData = new FormData();
     formData.set("expectedVersion", "0");
-    formData.set("scoreA", "3");
-    formData.set("scoreB", "2");
+    formData.set("scoreA", scoreA);
+    formData.set("scoreB", scoreB);
     formData.set("notes", "");
     formData.set("mvpParticipantId", "");
     formData.set("lineupPayload", "");
+    return formData;
+  }
+
+  it.each([
+    ["scoreA", ""], ["scoreB", "   "], ["scoreA", null]
+  ] as const)("evita convertir en cero un dato incompleto (%s, %s)", async (key, value) => {
+    const formData = resultForm("3", "2");
+    if (value === null) formData.delete(key);
+    else formData.set(key, value);
+    await expect(saveResultAction("match-1", "org-1", formData)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT")
+    });
+    expect(saveMatchResultMock).not.toHaveBeenCalled();
+    const redirectUrl = new URL(String(redirectMock.mock.calls.at(-1)?.[0]), "http://localhost");
+    expect(redirectUrl.searchParams.get("error")).toMatch(/goles/);
+  });
+
+  it.each([[3, 2], [0, 0]])("vuelve al listado editable de partidos después de cargar %i a %i", async (scoreA, scoreB) => {
+    const formData = resultForm(String(scoreA), String(scoreB));
 
     await expect(saveResultAction("match-1", "org-1", formData)).rejects.toMatchObject({
       digest: expect.stringContaining("NEXT_REDIRECT")
@@ -140,11 +159,13 @@ describe("admin match result actions", () => {
     expect(redirectUrl.searchParams.get("org")).toBe("la-banda");
     expect(redirectUrl.searchParams.get("view")).toBe("edit");
     expect(redirectUrl.searchParams.get("success")).toBe("Resultado guardado.");
+    expect(redirectUrl.searchParams.get("savedMatch")).toBe("match-1");
     expect(String(redirectedTo)).not.toContain("/admin/matches/match-1");
     expect(saveMatchResultMock).toHaveBeenCalledWith(
       expect.objectContaining({
         matchId: "match-1",
-        organizationId: "org-1"
+        organizationId: "org-1",
+        resultInput: expect.objectContaining({ expectedVersion: 0, scoreA, scoreB })
       })
     );
     expect(refreshOrganizationPublicSnapshotSafeMock).toHaveBeenCalledWith("org-1");
@@ -171,6 +192,43 @@ describe("admin match result actions", () => {
     });
     return new URL(String(redirectMock.mock.calls.at(-1)?.[0]), "http://localhost");
   }
+
+  it.each(["draft", "confirmed"] as const)("permite borrar un %s que sigue en la versión revisada", async (status) => {
+    const fake = matchDateFixture(status, null);
+    await expect(deleteMatchAction("match-1", "org-1", status, 1)).rejects.toMatchObject({ url: "/admin?org=la-banda" });
+    expect(fake.table("matches")).toEqual([]);
+    expect(refreshOrganizationPublicSnapshotSafeMock).toHaveBeenCalledWith("org-1");
+  });
+
+  it.each([
+    ["draft", 1], ["confirmed", 0], [undefined, undefined]
+  ] as const)("no borra un confirmado desde una pantalla obsoleta o incompleta (%s, %s)", async (status, version) => {
+    const fake = matchDateFixture("confirmed", null);
+    await expect(deleteMatchAction("match-1", "org-1", status, version)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT")
+    });
+    expect(fake.table("matches")).toHaveLength(1);
+    expect(new URL(redirectMock.mock.calls.at(-1)![0], "http://localhost").searchParams.get("error")).toMatch(/recargá/i);
+    expect(refreshOrganizationPublicSnapshotSafeMock).not.toHaveBeenCalled();
+  });
+
+  it("conserva el partido si otro admin cambia la convocatoria durante la comprobación del resultado", async () => {
+    const fake = matchDateFixture("confirmed", null);
+    createSupabaseServerClientMock.mockResolvedValue({
+      ...fake.client,
+      from(table: Parameters<typeof fake.client.from>[0]) {
+        if (table === "match_result") {
+          void fake.client.from("matches").update({ result_version: 2 }).eq("id", "match-1").select("id").maybeSingle();
+        }
+        return fake.client.from(table);
+      }
+    });
+    await expect(deleteMatchAction("match-1", "org-1", "confirmed", 1)).rejects.toMatchObject({
+      digest: expect.stringContaining("NEXT_REDIRECT")
+    });
+    expect(fake.table("matches")[0]).toMatchObject({ status: "confirmed", result_version: 2 });
+    expect(refreshOrganizationPublicSnapshotSafeMock).not.toHaveBeenCalled();
+  });
 
   it.each(["2026-06-30", "2027-07-01"])("no mueve un finalizado fuera de su temporada: %s", async (date) => {
     const fake = matchDateFixture();

@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => null }));
 
-import { getAdminDashboardData, getAdminMatchDetails, getAdminMatches, getAdminPlayers, getOrganizationAdminData, getSelectablePlayers } from "@/lib/queries/admin";
+import { getAdminDashboardData, getAdminMatchDetails, getAdminMatches, getAdminMatchesPage, getAdminPlayers, getOrganizationAdminData, getSelectablePlayers } from "@/lib/queries/admin";
 import { createFakeSupabase } from "../helpers/fake-supabase";
 
 const ORG_ID = "org-1";
@@ -286,6 +286,26 @@ describe("admin player queries", () => {
     expect(teamA.find((player: { id: string }) => player.id === "guest-elite")).toMatchObject({
       skill_level: 0.5
     });
+  });
+
+  it("limita la página sin perder estados globales ni enlazar resultados de otro grupo", async () => {
+    const saved = "ab100000-0000-4000-8000-000000000001";
+    const foreign = "ab100000-0000-4000-8000-000000000002";
+    const future = { organization_id: ORG_ID, status: "confirmed", scheduled_at: "2080-01-01T20:00:00Z" };
+    const past = { organization_id: ORG_ID, status: "finished", scheduled_at: "2021-01-01T20:00:00Z" };
+    createSupabaseServerClientMock.mockResolvedValue(createFakeSupabase({ matches: [
+      ...Array.from({ length: 20 }, (_, i) => ({ ...future, id: String(i) })),
+      { ...past, id: saved }, { ...past, id: foreign, organization_id: "otro" }
+    ] }).client);
+    const result = await getAdminMatchesPage(ORG_ID, 2, saved);
+    expect(result.matches.map((row) => row.id)).toEqual([saved]);
+    expect(result).toMatchObject({ page: 2, pages: 2, confirmedCount: 20, finishedCount: 1, cancelledCount: 0, repeatMatch: { id: saved }, savedId: saved });
+    const reset = await getAdminMatchesPage(ORG_ID, 3, foreign);
+    expect(reset.page).toBe(1);
+    expect(reset.matches).toHaveLength(20);
+    expect(reset.savedId).toBeNull();
+    createSupabaseServerClientMock.mockResolvedValue(createFakeSupabase({ matches: [{ ...future, id: saved }] }).client);
+    expect(await getAdminMatchesPage(ORG_ID, 1, saved)).toMatchObject({ repeatMatch: null, savedId: null });
   });
 
   it("pagina partidos aun cuando el servidor limita cada página a menos de 500 filas", async () => {

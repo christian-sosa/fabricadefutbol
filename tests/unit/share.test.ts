@@ -34,7 +34,7 @@ describe("share helpers", () => {
         `${shareEmojis.fire} Equipos armados`,
         `${shareEmojis.matchup} Negro vs Blanco`,
         "",
-        `${shareEmojis.pointer} Ver jugadores y posiciones:`,
+        `${shareEmojis.pointer} Ver el partido`,
         matchUrl
       ].join("\n")
     );
@@ -55,7 +55,7 @@ describe("share helpers", () => {
         `${shareEmojis.fire} Equipos armados`,
         `${shareEmojis.matchup} Equipo A vs Equipo B`,
         "",
-        `${shareEmojis.pointer} Ver jugadores y posiciones:`,
+        `${shareEmojis.pointer} Ver el partido`,
         matchUrl
       ].join("\n")
     )}`);

@@ -1,3 +1,4 @@
+import { ActivePublicGroup } from "@/components/groups/active-public-group";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -42,11 +43,13 @@ export default async function PlayerDetailPage({
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
   const details = await getPlayerDetails(id, resolvedSearchParams.org);
   if (!details) notFound();
+  const groupKey = resolvedSearchParams.org ?? details.player.organization_id;
 
   return (
     <div className="space-y-4">
-      <Link className="text-sm font-semibold text-emerald-300 hover:underline" href={withOrgQuery("/players", resolvedSearchParams.org)}>
-        Volver a jugadores
+      {groupKey ? <ActivePublicGroup slug={groupKey} /> : null}
+      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline" href={withOrgQuery("/ranking", groupKey)}>
+        Volver al ranking
       </Link>
 
       <Card>

@@ -251,6 +251,7 @@ export function NewMatchForm({
   const [manualDraft, setManualDraft] = useState<{ order: string[]; picks: Record<string, TeamSide> }>({ order: [], picks: {} });
   const [swapId, setSwapId] = useState<string | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
+  const actionBar = useRef<HTMLDivElement>(null);
   const [substituteAssignments, setSubstituteAssignments] = useState<Record<string, TeamSide | null>>(
     () => Object.fromEntries((initialValues?.substituteAssignments ?? []).map((assignment) => [assignment.participantId, assignment.team]))
   );
@@ -397,6 +398,17 @@ export function NewMatchForm({
 
   const available = [...visiblePlayerIds].filter(id => !selectedPlayers[id]);
   const canSelectVisible = available.length > 0 && available.length <= expected - starterCount;
+  const canClearRoster = !normalizedSearch && !guestRows.length && selectedCount === expected && players.length === expected;
+  function clearRoster() {
+    setSelectedPlayers({});
+    setGoalkeeperPlayers({});
+    setSubstituteAssignments({});
+    setManualDraft({ order: [], picks: {} });
+    setSwapId(null);
+    setOnlySelected(false);
+    searchRef.current?.querySelector("input")?.focus({ preventScroll: true });
+  }
+
   function selectVisible() {
     if (!canSelectVisible) return;
     setSelectedPlayers(current => ({ ...current, ...Object.fromEntries(available.map(id => [id, true])) }));
@@ -468,7 +480,16 @@ export function NewMatchForm({
   }, [selectedGoalkeeperIds, togglePlayerSelection]);
 
   return (
-    <ActionForm action={createMatchFormAction} className="mt-4 space-y-4" onSubmit={(event) => {
+    <ActionForm action={createMatchFormAction} className="mt-4 space-y-4 [&_:focus]:scroll-mb-36 [&_:focus]:scroll-mt-24" onFocusCapture={(event) => {
+      const bar = actionBar.current;
+      const target = event.target;
+      // El foco del puntero llega antes de soltar el botón. Moverlo ahí cancela el clic.
+      if (!bar || bar.contains(target) || !target.matches(":focus-visible:not(:active)")) return;
+      const bounds = target.getBoundingClientRect();
+      if (bounds.height && bounds.bottom + 10 > bar.getBoundingClientRect().top) {
+        target.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+    }} onSubmit={(event) => {
       if (selectedForSwap) {
         event.preventDefault();
         return;
@@ -586,6 +607,11 @@ export function NewMatchForm({
               <Button aria-pressed={onlySelected} onClick={() => setOnlySelected(true)} type="button" variant={onlySelected ? "primary" : "secondary"}>Convocados ({selectedCount})</Button>
             </div>
           </div>
+          {canClearRoster && (
+            <button className="min-h-11 text-sm font-semibold text-emerald-300 hover:underline" onClick={clearRoster} type="button">
+              Quitar a todos
+            </button>
+          )}
           {canSelectVisible && (
             <button className="min-h-11 text-sm font-semibold text-emerald-300 hover:underline" onClick={selectVisible} type="button">
               {available.length === 1 ? "Convocar al jugador" : `Convocar a los ${available.length}`}
@@ -765,7 +791,7 @@ export function NewMatchForm({
 
         {error ? <p className="text-sm font-semibold text-danger" role="alert">{error}</p> : null}
       </MatchFields>
-      <div className="sticky bottom-1 z-20 flex flex-col gap-2 rounded-xl border border-slate-600 bg-slate-950/95 p-2 shadow-lg backdrop-blur sm:bottom-3 sm:p-3 lg:flex-row lg:items-center lg:justify-between [@media(max-height:30rem)]:static">
+      <div ref={actionBar} className="sticky bottom-1 z-20 flex flex-col gap-2 rounded-xl border border-slate-600 bg-slate-950/95 p-2 shadow-lg backdrop-blur sm:bottom-3 sm:p-3 lg:flex-row lg:items-center lg:justify-between [@media(max-height:30rem)]:static">
         <div className="min-w-0 space-y-1.5">
           <p className="text-xs font-semibold text-slate-100 [overflow-wrap:anywhere] sm:text-sm" id={`${formId}-roster-status`} role="status">
             {selectedForSwap

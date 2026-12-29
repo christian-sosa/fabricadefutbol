@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import Link from "next/link";
 import { TrackedLink } from "@/components/analytics/tracked-link";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -96,6 +97,11 @@ export function FirstMatchSteps({
         >
           Continuar: {nextStep.action}
         </TrackedLink>
+      ) : null}
+      {canWrite && stepIndex === 0 && playersCount > 0 ? (
+        <Link className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-emerald-300 underline" href={withOrgQuery(`/admin/matches/new?modality=${modality}`, organizationSlug)}>
+          Completar con invitados
+        </Link>
       ) : null}
       <ol aria-label="Progreso del primer partido" className="mt-4 grid gap-3 md:grid-cols-3">
         {steps.map((step, index) => (

@@ -1,7 +1,10 @@
+import { formatMatchDateTime } from "@/lib/match-datetime";
 import { DEFAULT_TEAM_A_LABEL, DEFAULT_TEAM_B_LABEL } from "@/lib/team-labels";
 
 export type MatchWhatsAppShareParams = {
   matchUrl: string;
+  scheduledAt?: string;
+  location?: string | null;
   teamAName?: string;
   teamBName?: string;
   substitutes?: Array<{ name: string; team: "A" | "B" | null }>;
@@ -31,18 +34,21 @@ const WHATSAPP_SHARE_EMOJIS = {
 
 export function buildMatchWhatsAppMessage({
   matchUrl,
+  scheduledAt,
+  location,
   teamAName = DEFAULT_TEAM_A_LABEL,
   teamBName = DEFAULT_TEAM_B_LABEL,
   substitutes = []
 }: MatchWhatsAppShareParams) {
   return [
     `${WHATSAPP_SHARE_EMOJIS.soccer} Partido confirmado`,
+    ...(scheduledAt ? [`${formatMatchDateTime(scheduledAt)} hs · ${location?.trim() || "Cancha por confirmar"}`] : []),
     "",
     `${WHATSAPP_SHARE_EMOJIS.fire} Equipos armados`,
     `${WHATSAPP_SHARE_EMOJIS.matchup} ${teamAName} vs ${teamBName}`,
     ...(substitutes.length ? ["", "Suplentes:", ...substitutes.map((player) => `• ${player.name} (${player.team === "A" ? teamAName : player.team === "B" ? teamBName : "equipo por definir"})`)] : []),
     "",
-    `${WHATSAPP_SHARE_EMOJIS.pointer} Ver jugadores y posiciones:`,
+    `${WHATSAPP_SHARE_EMOJIS.pointer} Ver el partido`,
     matchUrl
   ].join("\n");
 }
@@ -69,10 +75,6 @@ export function buildRankingWhatsAppMessage({
   ].join("\n");
 }
 
-function encodeWhatsAppShareText(params: MatchWhatsAppShareParams) {
-  return encodeURIComponent(buildMatchWhatsAppMessage(params));
-}
-
 function encodeMessageText(message: string) {
   return encodeURIComponent(message);
 }
@@ -96,9 +98,5 @@ export function buildWhatsAppShareUrl(
   params: MatchWhatsAppShareParams,
   target: WhatsAppShareTarget = "web"
 ) {
-  const encodedText = encodeWhatsAppShareText(params);
-  if (target === "mobile") {
-    return `whatsapp://send?text=${encodedText}`;
-  }
-  return `https://web.whatsapp.com/send?text=${encodedText}`;
+  return buildWhatsAppUrlFromMessage(buildMatchWhatsAppMessage(params), target);
 }

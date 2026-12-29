@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ActivePublicGroup } from "@/components/groups/active-public-group";
 import type { ReactNode } from "react";
 
 import { buildSeasonHref } from "@/components/groups/season-filter-links";
@@ -17,6 +18,7 @@ export function GroupSeasonHeader({ page, group, season, children }: GroupSeason
 
   return (
     <header className="space-y-2">
+      <ActivePublicGroup name={group.name} slug={group.slug} />
       <div className="relative">
         <h1 aria-label={title} aria-describedby="season-group-name" className="flex min-h-11 flex-wrap items-center gap-x-3 break-words pr-32 text-xl font-extrabold tracking-tight text-white lg:text-3xl">
           <span className="sr-only lg:not-sr-only">{title}</span>

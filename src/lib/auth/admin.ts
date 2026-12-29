@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { cache } from "react";
 
 import { getSessionIsSuperAdmin } from "@/lib/auth/super-admin";
 import { requiresMfaVerification } from "@/lib/auth/mfa";
@@ -151,7 +152,7 @@ export async function getOrganizationWriteAccess(
   };
 }
 
-export async function getAdminSession(): Promise<AdminSession | null> {
+export const getAdminSession = cache(async function getAdminSession(): Promise<AdminSession | null> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user }
@@ -179,7 +180,7 @@ export async function getAdminSession(): Promise<AdminSession | null> {
     isSuperAdmin: await getSessionIsSuperAdmin(supabase),
     requiresMfa: await requiresMfaVerification(supabase, user)
   };
-}
+});
 
 export async function requireAdminSession() {
   const adminSession = await getAdminSession();
@@ -265,7 +266,9 @@ export async function getAdminOrganizationContext(preferredOrganizationKey?: str
   const admin = await requireAdminSession();
   const organizations = await getAdminOrganizations(admin);
 
-  const selectedOrganization = findOrganizationByKey(organizations, preferredOrganizationKey) ?? organizations[0] ?? null;
+  const selectedOrganization = preferredOrganizationKey == null
+    ? (organizations.length === 1 ? organizations[0] : null)
+    : typeof preferredOrganizationKey === "string" ? findOrganizationByKey(organizations, preferredOrganizationKey) : null;
 
   return {
     admin,
@@ -278,6 +281,10 @@ export async function requireAdminOrganization(preferredOrganizationId?: string 
   const context = await getAdminOrganizationContext(preferredOrganizationId);
 
   if (!context.selectedOrganization) {
+    if (preferredOrganizationId != null) {
+      redirect(`/admin?view=groups&error=${encodeURIComponent("El grupo no está disponible. Elegí otro grupo para continuar.")}`);
+    }
+    if (context.organizations.length) redirect("/admin?view=groups");
     redirect("/admin");
   }
 

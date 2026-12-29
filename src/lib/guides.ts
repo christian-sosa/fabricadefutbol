@@ -155,7 +155,7 @@ export const GUIDES: Guide[] = [
         title: "Cerrá el resultado el mismo día",
         body: [
           "Cargar el resultado apenas termina el partido mantiene vivo el ranking y evita depender de la memoria. Antes de guardarlo, verificá el marcador y la formación final, especialmente si hubo bajas, invitados o cambios de equipo.",
-          "No necesitás elegir una figura para completar el partido: esa distinción es opcional y no suma puntos. Si querés recordar una lesión, un cambio de arquero o una situación particular, agregá una nota en el acta."
+          "La figura del partido es opcional y no suma puntos. Si querés destacar una jugada o un cambio de arquero, agregá una nota en el acta. Las notas son públicas. Evitá incluir datos personales o de salud."
         ]
       },
       {

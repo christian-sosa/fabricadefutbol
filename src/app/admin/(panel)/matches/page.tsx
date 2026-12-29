@@ -4,35 +4,32 @@ import { AdminCurrentGroupCard } from "@/components/admin/admin-current-group-ca
 import { MatchStatusBadge } from "@/components/ui/badge";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { getAdminMatchListActions } from "@/lib/admin-match-actions";
-import { getNextConfirmedMatch, getPastPendingResultMatch } from "@/lib/admin-pending-match";
+import { parseMatchHistoryPage } from "@/lib/match-history-navigation";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
 import { formatMatchDateTime } from "@/lib/match-datetime";
 import { withOrgQuery } from "@/lib/org";
-import { getAdminMatches } from "@/lib/queries/admin";
+import { getAdminMatchesPage } from "@/lib/queries/admin";
 
 export default async function AdminMatchesPage({
   searchParams
 }: {
-  searchParams: Promise<{ org?: string; view?: string; success?: string }>;
+  searchParams: Promise<{ org?: string; view?: string; success?: string; savedMatch?: string; page?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
   const { admin, selectedOrganization } = await requireAdminOrganization(resolvedSearchParams.org);
-  const writeAccess = await getOrganizationWriteAccess(admin, selectedOrganization.id);
-  const matches = await getAdminMatches(selectedOrganization.id);
+  const [writeAccess, data] = await Promise.all([
+    getOrganizationWriteAccess(admin, selectedOrganization.id),
+    getAdminMatchesPage(selectedOrganization.id, parseMatchHistoryPage(resolvedSearchParams.page),
+      resolvedSearchParams.success ? resolvedSearchParams.savedMatch : undefined)
+  ]);
+  const { matches, pendingResult: pendingResultMatch, nextMatch: nextConfirmedMatch, repeatMatch, page, pages, savedId } = data;
   const createHref = withOrgQuery("/admin/matches/new", selectedOrganization.slug);
-  const pendingResultMatch = getPastPendingResultMatch(matches);
-  const nextConfirmedMatch = getNextConfirmedMatch(matches);
+  const repeatHref = (id: string) => withOrgQuery(`/admin/matches/new?repeat=${id}`, selectedOrganization.slug);
+  const pageHref = (number: number) => withOrgQuery(`/admin/matches?view=edit&page=${number}`, selectedOrganization.slug) + "#partidos-cargados";
   const pendingResultHref = pendingResultMatch
     ? withOrgQuery(`/admin/matches/${pendingResultMatch.id}/result`, selectedOrganization.slug)
     : null;
   const showLoadedMatches = matches.length > 0 || resolvedSearchParams.view === "edit";
-  const editExistingHref = withOrgQuery("/admin/matches?view=edit", selectedOrganization.slug);
-  const matchStatusCounts = {
-    draft: matches.filter((match) => match.status === "draft").length,
-    confirmed: matches.filter((match) => match.status === "confirmed").length,
-    finished: matches.filter((match) => match.status === "finished").length,
-    cancelled: matches.filter((match) => match.status === "cancelled").length
-  };
 
   return (
     <div className="space-y-4">
@@ -43,25 +40,25 @@ export default async function AdminMatchesPage({
           <div>
             <CardTitle>Partidos</CardTitle>
             <CardDescription className="mt-1">
-              Gestiona altas, resultados y cambios sobre los partidos del grupo.
+              Armá equipos, compartí la próxima fecha y cargá resultados.
             </CardDescription>
           </div>
           {writeAccess.canWrite ? (
             <div className="flex flex-wrap gap-2">
               <Link
-                className="inline-flex items-center justify-center rounded-md bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground transition hover:brightness-110"
+                className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground transition hover:brightness-110"
                 href={createHref}
               >
                 Crear partido
               </Link>
-              {matches.some((match) => match.status === "confirmed" || match.status === "finished") ? (
-                <Link className="inline-flex items-center justify-center rounded-md border border-slate-700 px-3 py-2 text-sm font-semibold text-slate-100" href={withOrgQuery("/admin/matches/new?repeat=last", selectedOrganization.slug)}>
-                  Repetir ultimo partido
+              {repeatMatch && !savedId ? (
+                <Link className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-700 px-3 py-2 text-sm font-semibold text-slate-100" href={repeatHref(repeatMatch.id)}>
+                  Repetir último partido
                 </Link>
               ) : null}
               {pendingResultHref && pendingResultMatch ? (
                 <Link
-                  className="inline-flex items-center justify-center rounded-md border border-emerald-400/50 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-500/15"
+                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-emerald-400/50 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-500/15"
                   href={pendingResultHref}
                 >
                   Cargar resultado pendiente
@@ -69,8 +66,8 @@ export default async function AdminMatchesPage({
               ) : null}
               {matches.length ? (
                 <Link
-                  className="inline-flex items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-emerald-400/60 hover:text-emerald-300"
-                  href={`${editExistingHref}#partidos-cargados`}
+                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-emerald-400/60 hover:text-emerald-300"
+                  href="#partidos-cargados"
                 >
                   Editar existentes
                 </Link>
@@ -90,11 +87,18 @@ export default async function AdminMatchesPage({
           </div>
         ) : null}
 
-        {nextConfirmedMatch ? <p className="mt-4 rounded-xl border border-slate-700 p-3 text-sm text-slate-300"><span className="font-semibold">Próximo partido confirmado:</span> {formatMatchDateTime(nextConfirmedMatch.scheduled_at)}. Compartí los equipos y cargá el resultado después de jugar.</p> : null}
+        {nextConfirmedMatch ? <p className="mt-4 rounded-xl border border-slate-700 p-3 text-sm text-slate-300"><span className="font-semibold">Próximo partido confirmado:</span> {formatMatchDateTime(nextConfirmedMatch.scheduled_at)}. <Link className="font-semibold text-emerald-300 underline" href={withOrgQuery(`/admin/matches/${nextConfirmedMatch.id}`, selectedOrganization.slug)}>Ver equipos</Link></p> : null}
 
         {resolvedSearchParams.success ? (
           <div className="mt-4 rounded-md border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-100" role="status">
-            {resolvedSearchParams.success}
+            <p>{resolvedSearchParams.success}</p>
+            {savedId ? (
+              <div className="mt-1 flex flex-wrap gap-x-5">
+                <Link className="inline-flex min-h-11 items-center underline" href={withOrgQuery(`/matches/${savedId}`, selectedOrganization.slug)}>Ver resultado</Link>
+                <Link className="inline-flex min-h-11 items-center underline" href={withOrgQuery("/ranking", selectedOrganization.slug)}>Ver ranking</Link>
+                {writeAccess.canWrite ? <Link className="inline-flex min-h-11 items-center underline" href={repeatHref(savedId)}>Repetir este partido</Link> : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </Card>
@@ -102,27 +106,27 @@ export default async function AdminMatchesPage({
       <section aria-label="Resumen de partidos" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Card className="p-3">
           <CardDescription>Borradores</CardDescription>
-          <CardTitle className="mt-1 text-xl">{matchStatusCounts.draft}</CardTitle>
+          <CardTitle className="mt-1 text-xl">{data.draftsCount}</CardTitle>
         </Card>
         <Card className="p-3">
           <CardDescription>Confirmados</CardDescription>
-          <CardTitle className="mt-1 text-xl">{matchStatusCounts.confirmed}</CardTitle>
+          <CardTitle className="mt-1 text-xl">{data.confirmedCount}</CardTitle>
         </Card>
         <Card className="p-3">
           <CardDescription>Finalizados</CardDescription>
-          <CardTitle className="mt-1 text-xl">{matchStatusCounts.finished}</CardTitle>
+          <CardTitle className="mt-1 text-xl">{data.finishedCount}</CardTitle>
         </Card>
         <Card className="p-3">
           <CardDescription>Cancelados</CardDescription>
-          <CardTitle className="mt-1 text-xl">{matchStatusCounts.cancelled}</CardTitle>
+          <CardTitle className="mt-1 text-xl">{data.cancelledCount}</CardTitle>
         </Card>
       </section>
 
       {showLoadedMatches ? (
         <Card>
-          <CardTitle id="partidos-cargados">Partidos cargados</CardTitle>
+          <CardTitle className="scroll-mt-24" id="partidos-cargados">Partidos cargados</CardTitle>
           <CardDescription>
-            Revisa partidos en borrador, confirmados o finalizados y entra a cada uno para editarlo.
+            Elegí un partido para ver los equipos o hacer cambios.
           </CardDescription>
 
           <div className="mt-4 space-y-3">
@@ -142,7 +146,7 @@ export default async function AdminMatchesPage({
                         {formatMatchDateTime(match.scheduled_at)} - {match.modality}
                       </p>
                       <p className="mt-1 text-xs text-slate-400">
-                        {match.location?.trim() ? match.location : "Sin ubicacion cargada"}
+                        {match.location?.trim() ? match.location : "Sin ubicación cargada"}
                       </p>
                     </div>
 
@@ -152,7 +156,7 @@ export default async function AdminMatchesPage({
                         <>
                           {canLoadResult ? (
                             <Link
-                              className="inline-flex items-center justify-center rounded-md bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground transition hover:brightness-110"
+                              className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-3 py-2 text-sm font-semibold text-accent-foreground transition hover:brightness-110"
                               href={resultHref}
                             >
                               Cargar resultado
@@ -160,14 +164,14 @@ export default async function AdminMatchesPage({
                           ) : null}
                           {canCorrectResult ? (
                             <Link
-                              className="inline-flex items-center justify-center rounded-md border border-emerald-400/50 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-500/15"
+                              className="inline-flex min-h-11 items-center justify-center rounded-md border border-emerald-400/50 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-500/15"
                               href={resultHref}
                             >
                               Corregir resultado
                             </Link>
                           ) : null}
                           <Link
-                            className="inline-flex items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-emerald-400/60 hover:text-emerald-300"
+                            className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-emerald-400/60 hover:text-emerald-300"
                             href={editHref}
                           >
                             Editar
@@ -183,9 +187,16 @@ export default async function AdminMatchesPage({
                 );
               })
             ) : (
-              <p className="text-sm text-slate-400">Todavia no hay partidos cargados para este grupo.</p>
+              <p className="text-sm text-slate-400">Todavía no hay partidos cargados para este grupo.</p>
             )}
           </div>
+          {pages > 1 ? (
+            <nav aria-label="Páginas de partidos" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+              {page > 1 ? <Link className="inline-flex min-h-11 items-center text-emerald-300" href={pageHref(page - 1)}>← Anterior</Link> : null}
+              <span className="text-slate-300">Página {page} de {pages}</span>
+              {page < pages ? <Link className="inline-flex min-h-11 items-center text-emerald-300" href={pageHref(page + 1)}>Siguiente →</Link> : null}
+            </nav>
+          ) : null}
         </Card>
       ) : null}
     </div>

@@ -5,19 +5,14 @@ import { AdminCurrentGroupCard } from "@/components/admin/admin-current-group-ca
 import { MatchResultEditorQuery } from "@/components/admin/match-result-editor-query";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
-import { readMatchLineupSnapshot } from "@/lib/domain/match-sheet";
+import { formatMatchDateTime } from "@/lib/match-datetime";
 import { supportsMatchExtras } from "@/lib/domain/match-scorers";
 import { withOrgQuery } from "@/lib/org";
-import { getAdminMatchDetails, getSelectablePlayers } from "@/lib/queries/admin";
-import { getAdminMatchScorers, getAdminMatchSubstitutes } from "@/lib/queries/admin-match-extras";
+import { getAdminMatchDetails } from "@/lib/queries/admin";
+import { getAdminMatchScorers } from "@/lib/queries/admin-match-extras";
 import { resolveMatchTeamLabels } from "@/lib/team-labels";
 
-type OptionMember = {
-  id: string;
-  full_name: string;
-  current_rating: number;
-  is_guest: boolean;
-};
+import { getEditableLineup } from "../editable-lineup";
 
 export default async function AdminMatchResultPage({
   params,
@@ -38,62 +33,19 @@ export default async function AdminMatchResultPage({
   const details = await getAdminMatchDetails(id, selectedOrganization.id);
   if (!details) notFound();
   const enableScorers = supportsMatchExtras(details.match.modality);
-  const [substitutes, scorers] = enableScorers ? await Promise.all([
-    getAdminMatchSubstitutes(id, selectedOrganization.id), getAdminMatchScorers(id)
-  ]) : [[], []];
-  const substituteIds = new Set(substitutes.map((participant) => participant.participantId));
-
   const canManageResult = details.match.status === "confirmed" || details.match.status === "finished";
-  const confirmedOption = details.options.find((option) => option.is_confirmed) ?? null;
   const teamLabels = resolveMatchTeamLabels(details.match);
-  const confirmedParticipants = confirmedOption
-    ? [
-        ...confirmedOption.teamA.map((member: OptionMember) => ({
-          participantId: `${member.is_guest ? "guest" : "player"}:${member.id}`,
-          fullName: member.full_name,
-          rating: Number(member.current_rating),
-          source: member.is_guest ? "guest" : "player",
-          initialTeam: "A" as const
-        })),
-        ...confirmedOption.teamB.map((member: OptionMember) => ({
-          participantId: `${member.is_guest ? "guest" : "player"}:${member.id}`,
-          fullName: member.full_name,
-          rating: Number(member.current_rating),
-          source: member.is_guest ? "guest" : "player",
-          initialTeam: "B" as const
-        }))
-      ]
-    : [];
-  const confirmedIds = new Set(confirmedParticipants.map((participant) => participant.participantId));
-  const allParticipants = [
-    ...confirmedParticipants.map((participant) => ({ ...participant, isSubstitute: substituteIds.has(participant.participantId) })),
-    ...substitutes.filter((participant) => !confirmedIds.has(participant.participantId))
-  ];
-  const selectablePlayers = await getSelectablePlayers(selectedOrganization.id);
-  const availableReplacementPlayers = selectablePlayers.map((player) => ({
-    id: player.id,
-    fullName: player.full_name,
-    rating: Number(player.current_rating)
-  }));
-  const snapshot = readMatchLineupSnapshot(details.match.lineup_snapshot);
-  const participantRatings = new Map(allParticipants.map((participant) => [participant.participantId, participant.rating]));
-  const playerRatings = new Map(selectablePlayers.map((player) => [`player:${player.id}`, Number(player.current_rating)]));
-  const editableParticipants = snapshot.length
-    ? [
-        ...snapshot.map((participant) => ({ ...participant, initialTeam: participant.team, isSubstitute: substituteIds.has(participant.participantId),
-          rating: participantRatings.get(participant.participantId) ?? playerRatings.get(participant.participantId) ?? 1000 })),
-        ...substitutes.filter((participant) => !snapshot.some((entry) => entry.participantId === participant.participantId))
-      ]
-    : allParticipants;
-  const defaultAbsencePenaltyParticipantIds = snapshot.filter((participant) => participant.penalized).map((participant) => participant.participantId);
+  const [lineup, scorers] = await Promise.all([
+    getEditableLineup(details),
+    enableScorers ? getAdminMatchScorers(id) : []
+  ]);
   const defaultMvpParticipantId = details.result?.mvp_player_id
     ? `player:${details.result.mvp_player_id}`
     : details.result?.mvp_guest_id
       ? `guest:${details.result.mvp_guest_id}`
       : null;
   const resultSavedHrefBase = withOrgQuery("/admin/matches?view=edit", selectedOrganization.slug);
-  const resultSavedHrefSeparator = resultSavedHrefBase.includes("?") ? "&" : "?";
-  const resultSavedHref = `${resultSavedHrefBase}${resultSavedHrefSeparator}success=${encodeURIComponent("Resultado guardado.")}`;
+  const resultSavedHref = `${resultSavedHrefBase}&success=${encodeURIComponent("Resultado guardado.")}&savedMatch=${encodeURIComponent(id)}`;
 
   return (
     <div className="space-y-4">
@@ -107,23 +59,23 @@ export default async function AdminMatchResultPage({
 
       <Card>
         <CardTitle>{details.result ? "Corregir resultado" : "Cargar resultado"}</CardTitle>
-        <CardDescription>
-          {enableScorers ? "Revisá quiénes jugaron, cargá el marcador y anotá los goleadores en una sola acción." : "Carga marcador, ausencias y reemplazos en una sola accion."}
+        <CardDescription className="mt-1 break-words text-slate-300">
+          {formatMatchDateTime(details.match.scheduled_at)} · {details.match.modality} · {details.match.location || "Cancha por confirmar"}
         </CardDescription>
-        {canManageResult && editableParticipants.length ? (
+        {canManageResult && lineup.participants.length ? (
           <MatchResultEditorQuery
             key={`${id}:${details.match.result_version}`}
             enableScorers={enableScorers}
             defaultScorers={scorers.map((scorer) => ({ participantId: scorer.participant_id, goals: scorer.goals }))}
-            availablePlayers={availableReplacementPlayers}
+            availablePlayers={lineup.availablePlayers}
             expectedVersion={details.match.result_version}
-            defaultAbsencePenaltyParticipantIds={defaultAbsencePenaltyParticipantIds}
+            defaultAbsencePenaltyParticipantIds={lineup.absencePenaltyParticipantIds}
             defaultHandicapTeam={details.result?.handicap_team ?? null}
             defaultNotes={details.result?.notes ?? ""}
             defaultMvpParticipantId={defaultMvpParticipantId}
-            defaultScoreA={details.result?.score_a ?? 0}
-            defaultScoreB={details.result?.score_b ?? 0}
-            existingParticipants={editableParticipants}
+            defaultScoreA={details.result?.score_a ?? null}
+            defaultScoreB={details.result?.score_b ?? null}
+            existingParticipants={lineup.participants}
             matchId={id}
             organizationId={selectedOrganization.id}
             submitLabel={details.result ? "Guardar correccion" : "Guardar resultado y finalizar"}

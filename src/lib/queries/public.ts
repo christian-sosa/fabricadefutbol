@@ -1,5 +1,6 @@
 import { unstable_noStore as noStore } from "next/cache";
 import { cookies } from "next/headers";
+import { cache } from "react";
 
 import { readAllRows, readRowsByIds } from "@/lib/supabase/pagination";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -22,7 +23,7 @@ import { rankPlayers } from "@/lib/domain/player-ranking";
 import { calculatePlayerActivity, isPlayerAbsent } from "@/lib/domain/player-activity";
 import { getCurrentMatchDateInput, getCurrentMatchDateTimeIso } from "@/lib/match-datetime";
 import { isMissingSupabaseConfigurationError } from "@/lib/env";
-import type { MatchHistoryItem, OrganizationMatchesResponse, OrganizationSeasonOption } from "@/lib/query/types";
+import type { OrganizationMatchesResponse, OrganizationSeasonOption } from "@/lib/query/types";
 import type { Database } from "@/types/database";
 import type { PlayerComputedStats, TeamSide } from "@/types/domain";
 import { supportsMatchExtras } from "@/lib/domain/match-scorers";
@@ -30,6 +31,9 @@ import { readMatchLineupSnapshot, type MatchSheetParticipant } from "@/lib/domai
 import { getAnnualOrganizationSeasonStartDate, getAnnualOrganizationSeasonEndDate } from "@/lib/domain/organization-seasons";
 
 type MatchRow = Database["public"]["Tables"]["matches"]["Row"];
+type MatchCardRow = Pick<MatchRow, "id" | "scheduled_at" | "modality" | "status" | "season_id" | "team_a_label" | "team_b_label">;
+type MatchCardResult = Pick<Database["public"]["Tables"]["match_result"]["Row"],
+  "match_id" | "winner_team" | "score_a" | "score_b" | "mvp_player_id" | "mvp_display_name"> & { notes?: string | null };
 type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 type HomeSummaryBase = Omit<OrganizationPublicSummary, "topPlayers">;
 type HomeSummaryTopPlayer = OrganizationPublicSummary["topPlayers"][number];
@@ -88,7 +92,7 @@ function hasCurrentStandingsData(standings: PlayerComputedStats[]) {
   });
 }
 
-function normalizeSeasonOption(row: Database["public"]["Tables"]["organization_seasons"]["Row"]): OrganizationSeasonOption {
+function normalizeSeasonOption(row: Pick<Database["public"]["Tables"]["organization_seasons"]["Row"], "id" | "label" | "duration_months" | "starts_at" | "ends_at" | "status">): OrganizationSeasonOption {
   return {
     id: row.id,
     label: row.label,
@@ -212,27 +216,6 @@ function buildTopPlayersFromStandings(standings: PlayerComputedStats[], limit = 
   }));
 }
 
-function hashString(input: string) {
-  let hash = 0;
-  for (let index = 0; index < input.length; index += 1) {
-    hash = (hash * 31 + input.charCodeAt(index)) | 0;
-  }
-  return Math.abs(hash);
-}
-
-function getDefaultOrganizationIndex(organizations: PublicOrganization[], context?: "home" | "ranking") {
-  if (!organizations.length) return -1;
-  if (!context) return 0;
-  if (organizations.length === 1) return 0;
-
-  const dayKey = new Date().toISOString().slice(0, 10);
-  const baseIndex = hashString(dayKey) % organizations.length;
-
-  if (context === "home") return baseIndex;
-  if (context === "ranking") return (baseIndex + 1) % organizations.length;
-  return 0;
-}
-
 export async function getPublicOrganizations(): Promise<PublicOrganization[]> {
   let supabase: SupabaseServerClient;
   try {
@@ -248,7 +231,8 @@ export async function getPublicOrganizations(): Promise<PublicOrganization[]> {
     .order("name", { ascending: true }).order("id").range(from, to));
 }
 
-export async function getOrganizationSeasons(organizationId: string | null): Promise<OrganizationSeasonOption[]> {
+// The picker and its table must use the same list and the same sporting date in one render.
+export const getOrganizationSeasons = cache(async (organizationId: string | null): Promise<OrganizationSeasonOption[]> => {
   if (!organizationId) return [];
 
   let supabase: SupabaseServerClient;
@@ -260,7 +244,7 @@ export async function getOrganizationSeasons(organizationId: string | null): Pro
   }
 
   const rows = await readAllRows((from, to) => supabase.from("organization_seasons")
-    .select("*").eq("organization_id", organizationId).order("starts_at", { ascending: false }).order("id").range(from, to));
+    .select("id, label, duration_months, starts_at, ends_at, status", { count: "exact" }).eq("organization_id", organizationId).order("starts_at", { ascending: false }).order("id").range(from, to));
   const today = getCurrentMatchDateInput();
   // Match the sporting workflow: legacy seasons can start after January 1.
   const currentSeason = rows.find((row) => row.starts_at <= today && row.ends_at >= today);
@@ -270,45 +254,17 @@ export async function getOrganizationSeasons(organizationId: string | null): Pro
     seasons.unshift({ id: "current", label: `Temporada ${currentStart.slice(0, 4)}`, durationMonths: 12, startsAt: currentStart, endsAt: getAnnualOrganizationSeasonEndDate(), status: "active" });
   }
   return seasons;
-}
+});
 
-async function resolveSeasonFilter(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  seasonFilter: SeasonFilterInput
-): Promise<ResolvedSeasonFilter> {
+async function resolveSeasonFilter(organizationId: string, seasonFilter: SeasonFilterInput): Promise<ResolvedSeasonFilter> {
   const filter = normalizeSeasonFilter(seasonFilter);
-  if (filter === "all") {
-    return {
-      mode: "all",
-      season: null
-    };
-  }
+  if (filter === "all") return { mode: "all", season: null };
 
-  const query = supabase
-    .from("organization_seasons")
-    .select("*")
-    .eq("organization_id", organizationId);
-
-  const today = getCurrentMatchDateInput();
-  const { data, error } =
-    filter === "current"
-      ? await query.lte("starts_at", today).gte("ends_at", today)
-          .order("starts_at", { ascending: false }).order("id").limit(1).maybeSingle()
-      : await query.eq("id", filter).maybeSingle();
-
-  if (error) throw new Error(error.message);
-  if (!data) {
-    return {
-      mode: "empty",
-      season: null
-    };
-  }
-
-  return {
-    mode: "season",
-    season: normalizeSeasonOption(data)
-  };
+  const seasons = await getOrganizationSeasons(organizationId);
+  const season = seasons.find((row) => filter === "current" ? row.status === "active" : row.id === filter.toLowerCase());
+  // A synthetic "current" season has no rows, even if older matches have a null season_id.
+  if (!season || season.id === "current") return { mode: "empty", season: null };
+  return { mode: "season", season };
 }
 
 export async function getViewerAdminOrganizations(): Promise<PublicOrganization[]> {
@@ -359,27 +315,17 @@ async function readActiveOrgCookieSafe(): Promise<string | null> {
   }
 }
 
-export async function resolvePublicOrganization(
-  preferredOrganizationKey?: string | null,
-  options?: {
-    defaultContext?: "home" | "ranking";
-  }
-) {
+export async function resolvePublicOrganization(preferredOrganizationKey?: string | null) {
   const organizations = await getPublicOrganizations();
-  // Orden de prioridad: query param -> cookie -> default contextual.
-  const fromQuery = findOrganizationByKey(organizations, preferredOrganizationKey) ?? await findActivePublicOrganization(preferredOrganizationKey);
-  const cookieKey = fromQuery ? null : await readActiveOrgCookieSafe();
-  const fromCookie = fromQuery ? null : findOrganizationByKey(organizations, cookieKey) ?? await findActivePublicOrganization(cookieKey);
-  const selectedOrganization =
-    fromQuery ??
-    fromCookie ??
-    organizations[getDefaultOrganizationIndex(organizations, options?.defaultContext)] ??
-    null;
+  // Un enlace explícito nunca se reemplaza por el grupo de una visita anterior.
+  const key = preferredOrganizationKey ?? await readActiveOrgCookieSafe();
+  const selectedOrganization = key == null
+    ? (organizations.length === 1 ? organizations[0] : null)
+    : typeof key === "string"
+      ? findOrganizationByKey(organizations, key) ?? await findActivePublicOrganization(key)
+      : null;
 
-  return {
-    organizations,
-    selectedOrganization
-  };
+  return { organizations, selectedOrganization };
 }
 
 async function resolvePublicOrganizationId(organizationKey?: string | null) {
@@ -387,7 +333,7 @@ async function resolvePublicOrganizationId(organizationKey?: string | null) {
 }
 
 async function findActivePublicOrganization(organizationKey?: string | null): Promise<PublicOrganization | null> {
-  const key = organizationKey?.trim().toLowerCase();
+  const key = typeof organizationKey === "string" ? organizationKey.trim().toLowerCase() : "";
   if (!key) return null;
   const client = createSupabasePublicClient();
   let query = client.from("organizations").select("id, name, slug, is_public, created_at")
@@ -411,6 +357,7 @@ async function getConfirmedMatchSummariesLive(
     .eq("status", "confirmed")
     .gt("scheduled_at", now)
     .order("scheduled_at", { ascending: true })
+    .order("id")
     .limit(limit);
 
   if (error) throw new Error(error.message);
@@ -424,7 +371,7 @@ async function getConfirmedMatchSummariesLive(
 async function fetchMatchTeams<T extends Pick<MatchRow, "id" | "confirmed_option_id">>(
   supabase: SupabaseServerClient,
   matches: T[],
-  results = fetchMatchResultsByIds(supabase, matches.map((match) => match.id))
+  results: Promise<Map<string, MatchCardResult>> | Map<string, MatchCardResult>
 ) {
   // The match already identifies its final option. Resolve only legacy missing pointers.
   // The ownership foreign key guarantees that a non-null option belongs to this match.
@@ -443,7 +390,7 @@ async function fetchMatchTeams<T extends Pick<MatchRow, "id" | "confirmed_option
     })()
   ]);
 
-  const optionByMatchId = new Map((confirmedOptions ?? []).map((option) => [option.match_id, option.id]));
+  const optionByMatchId = new Map(confirmedOptions.map((option) => [option.match_id, option.id]));
 
   const playersByOptionId = new Map<string, { teamA: string[]; teamB: string[] }>();
 
@@ -469,7 +416,7 @@ async function fetchMatchTeams<T extends Pick<MatchRow, "id" | "confirmed_option
   });
 }
 
-async function getHomeSummaryBaseLive(organizationId: string | null): Promise<HomeSummaryBase> {
+async function getHomeSummaryBaseLive(organizationId: string | null, upcomingLimit = 5): Promise<HomeSummaryBase> {
   if (!organizationId) {
     return {
       totalPlayers: 0,
@@ -486,7 +433,7 @@ async function getHomeSummaryBaseLive(organizationId: string | null): Promise<Ho
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("active", true),
-    getConfirmedMatchSummariesLive(supabase, organizationId),
+    getConfirmedMatchSummariesLive(supabase, organizationId, upcomingLimit),
     supabase
       .from("matches")
       .select("id", { count: "exact", head: true })
@@ -504,195 +451,164 @@ async function getHomeSummaryBaseLive(organizationId: string | null): Promise<Ho
   };
 }
 
-async function getHomeSummaryLive(organizationId: string | null): Promise<OrganizationPublicSummary> {
-  if (!organizationId) {
-    return {
-      totalPlayers: 0,
-      totalFinishedMatches: 0,
-      upcomingMatches: [],
-      topPlayers: []
-    };
-  }
-
-  const [summaryBase, standings] = await Promise.all([
-    getHomeSummaryBaseLive(organizationId),
-    getPlayersWithStatsLive(organizationId)
-  ]);
-
-  return {
-    ...summaryBase,
-    topPlayers: buildTopPlayersFromStandings(standings)
-  };
+export async function getLandingSummary(organizationId: string | null) {
+  noStore();
+  return getHomeSummaryBaseLive(organizationId, 1);
 }
 
-export async function getHomeSummary(organizationId: string | null) {
+export async function getHomeSummary(organizationId: string | null): Promise<OrganizationPublicSummary> {
   noStore();
-  if (!organizationId) return getHomeSummaryLive(null);
+  if (!organizationId) return { totalPlayers: 0, totalFinishedMatches: 0, upcomingMatches: [], topPlayers: [] };
 
   const supabase = createSupabasePublicClient();
-  const [summary, currentStandings] = await Promise.all([
-    readOrganizationPublicSummarySnapshot(supabase, organizationId),
-    getPlayersWithStatsLive(organizationId, { season: "current" })
+  const [base, currentStandings] = await Promise.all([
+    readOrganizationPublicSummarySnapshot(supabase, organizationId).then(async (summary) => {
+      if (!summary) return getHomeSummaryBaseLive(organizationId);
+      return { ...summary, upcomingMatches: await getConfirmedMatchSummariesLive(supabase, organizationId) };
+    }),
+    getLiveRanking(organizationId, "current", "summary").then((ranking) => ranking.players)
   ]);
-  if (summary) {
-    return {
-      ...summary,
-      topPlayers: buildTopPlayersFromStandings(currentStandings),
-      upcomingMatches: await getConfirmedMatchSummariesLive(supabase, organizationId)
-    };
-  }
-
-  return { ...await getHomeSummaryBaseLive(organizationId), topPlayers: buildTopPlayersFromStandings(currentStandings) };
+  return { ...base, topPlayers: buildTopPlayersFromStandings(currentStandings) };
 }
 
 export async function getRankingPlayers(organizationId: string | null) {
   if (!organizationId) return [];
 
   const supabase = createSupabasePublicClient();
-  const [players, standings] = await Promise.all([
-    readAllRows((from, to) => supabase.from("public_players")
-      .select("id, full_name, current_rating, initial_rank, skill_level, display_order, photo_path, photo_updated_at")
-      .eq("organization_id", organizationId).eq("active", true).order("id").range(from, to)),
-    getPlayersWithStatsLive(organizationId)
-  ]);
-  const playersById = new Map(players.map((player) => [player.id, player]));
+  const source = await readRankingData(supabase, organizationId, "current", "summary");
+  const standings = computeRanking(source, source.seasonFilter).players;
+  const playersById = indexBy(source.players);
   return standings.flatMap((stats) => {
     const player = playersById.get(stats.playerId);
-    return player ? [{ ...player, current_rating: stats.currentRating }] : [];
+    if (!player) return [];
+    const { id, full_name, initial_rank, skill_level, display_order, photo_path, photo_updated_at } = player;
+    return [{ id, full_name, initial_rank, skill_level, display_order, photo_path, photo_updated_at, current_rating: stats.currentRating }];
   });
 }
 
-async function getPlayersWithStatsLive(
-  organizationId: string | null,
-  options?: { season?: SeasonFilterInput }
-) {
-  return (await getLiveRanking(organizationId, options)).players;
-}
-
 async function getLiveRanking(
-  organizationId: string | null,
-  options?: { season?: SeasonFilterInput }
+  organizationId: string | null, season: SeasonFilterInput, purpose: "ranking" | "summary" = "ranking"
 ) {
   if (!organizationId) return { players: [], matchCount: 0 };
-  const source = await readRankingData(createSupabasePublicClient(), organizationId, { season: options?.season });
-  return calculateRanking(source, source.seasonFilter);
+  const source = await readRankingData(createSupabasePublicClient(), organizationId, season, purpose);
+  return computeRanking(source, source.seasonFilter);
 }
 
-// These rows belong to a single read or refresh. Never reuse them across revisions or requests.
+function inRankingPeriod(match: Pick<MatchRow, "status" | "season_id">, filter: ResolvedSeasonFilter) {
+  return match.status === "finished" && (filter.mode === "all"
+    || (filter.mode === "season" && match.season_id === filter.season.id));
+}
+
 async function readRankingData(
-  supabase: SupabaseServerClient,
-  organizationId: string,
-  options: { snapshot: true } | { snapshot?: false; season?: SeasonFilterInput }
+  supabase: SupabaseServerClient, organizationId: string, season: SeasonFilterInput,
+  purpose: "summary" | "ranking" | "snapshot"
 ) {
   const [seasonFilter, players, matches] = await Promise.all([
-    resolveSeasonFilter(supabase, organizationId, options.snapshot ? "current" : options.season),
-    readAllRows((from, to) => supabase.from("public_players").select("*")
-      .eq("organization_id", organizationId).eq("active", true).order("current_rating", { ascending: false })
-      .order("skill_level").order("display_order").order("full_name").order("id").range(from, to)),
+    resolveSeasonFilter(organizationId, season),
+    readAllRows((from, to) => supabase.from("public_players")
+      .select("id, organization_id, full_name, current_rating, initial_rank, skill_level, display_order, photo_path, photo_updated_at, is_injured, created_at")
+      .eq("organization_id", organizationId).eq("active", true).order("id").range(from, to)),
     readAllRows((from, to) => {
+      // The public lists never use formations, lineup snapshots or editor metadata.
       const query = supabase.from("matches")
-        .select("id, organization_id, confirmed_option_id, scheduled_at, modality, status, season_id, team_a_label, team_b_label")
+        .select("id, organization_id, season_id, scheduled_at, status, confirmed_option_id, modality, team_a_label, team_b_label")
         .eq("organization_id", organizationId);
-      const filtered = options.snapshot ? query.in("status", ["finished", "cancelled"]) : query.eq("status", "finished");
-      return filtered.order("scheduled_at", { ascending: !options.snapshot }).order("id").range(from, to);
+      const scoped = purpose === "snapshot" ? query.in("status", ["finished", "cancelled"]) : query.eq("status", "finished");
+      return scoped.order("scheduled_at", { ascending: purpose !== "snapshot" }).order("id").range(from, to);
     })
   ]);
-
-  const finished = matches.filter((match) => match.status === "finished");
-  const statsIds = finished.filter((match) => options.snapshot || seasonFilter.mode === "all"
-    || (seasonFilter.mode === "season" && match.season_id === seasonFilter.season.id)).map((match) => match.id);
-  const results = fetchMatchResultsByIds(supabase, matches.map((match) => match.id));
-  const [finishedWithTeams, seasonRatings, matchPlayerStats, resultsByMatchId] = await Promise.all([
-    fetchMatchTeams(supabase, finished, results),
+  const selected = matches.filter((match) => inRankingPeriod(match, seasonFilter));
+  // Activity is always global. The group preview only needs the top five of this season.
+  const finished = purpose === "snapshot" ? matches.filter((match) => match.status === "finished") : matches;
+  const statsMatches = purpose === "snapshot" ? finished : selected;
+  const results = fetchMatchResultsByIds(supabase, (purpose === "summary" ? selected : matches).map((match) => match.id));
+  const [withTeams, seasonRatings, matchPlayerStats, resultsById] = await Promise.all([
+    fetchMatchTeams(supabase, purpose === "summary" ? selected : finished, results),
     seasonFilter.mode === "season"
       ? readAllRows((from, to) => supabase.from("organization_season_player_ratings")
         .select("player_id, current_rating").eq("season_id", seasonFilter.season.id).order("player_id").range(from, to))
       : Promise.resolve([]),
-    readRowsByIds(statsIds, (ids, from, to) => supabase.from("match_player_stats")
-      .select("*").in("match_id", ids).order("id").range(from, to)),
+    purpose === "summary" ? Promise.resolve([]) : readRowsByIds(statsMatches.map((match) => match.id),
+      (ids, from, to) => supabase.from("match_player_stats").select("player_id, match_id, goals, assists")
+        .in("match_id", ids).order("id").range(from, to)),
     results
   ]);
-  const activityByPlayer = calculatePlayerActivity(players, finishedWithTeams);
-  const matchHistory: MatchHistoryItem[] = options.snapshot
-    ? matches.map((match) => normalizeMatchCard(match, resultsByMatchId.get(match.id)))
+  const activity = purpose === "summary" ? null : calculatePlayerActivity(players, withTeams);
+  const matchHistory = purpose === "snapshot"
+    ? matches.map((match) => normalizeMatchCard(match, resultsById.get(match.id)))
     : [];
-  return { seasonFilter, players, finishedWithTeams, seasonRatings, matchPlayerStats, activityByPlayer, matchHistory };
+  return { seasonFilter, players, withTeams, seasonRatings, matchPlayerStats, activity, matchHistory };
 }
 
-function calculateRanking(source: Awaited<ReturnType<typeof readRankingData>>, filter: ResolvedSeasonFilter) {
-  const { players, finishedWithTeams, seasonRatings, matchPlayerStats, activityByPlayer } = source;
-  const matches = filter.mode === "all" ? finishedWithTeams : finishedWithTeams.filter((item) =>
-    filter.mode === "season" && item.match.season_id === filter.season.id);
-  const ids = new Set(matches.map((item) => item.match.id));
+function computeRanking(source: Awaited<ReturnType<typeof readRankingData>>, filter: ResolvedSeasonFilter) {
+  const { players, withTeams, seasonRatings, matchPlayerStats, activity } = source;
+  const finishedMatches = withTeams.filter(({ match }) => inRankingPeriod(match, filter));
+  const matchIds = new Set(finishedMatches.map(({ match }) => match.id));
   const ratings = new Map(seasonRatings.map((row) => [row.player_id, Number(row.current_rating)]));
   const standings = calculatePlayerStats({
     players: filter.mode === "all" ? players : players.map((player) => ({
       ...player, current_rating: ratings.get(player.id) ?? 1000
     })),
-    finishedMatches: matches,
-    matchPlayerStats: filter.mode === "all" ? matchPlayerStats : matchPlayerStats.filter((row) => ids.has(row.match_id))
-  }).map((stats) => ({ ...stats, ...activityByPlayer.get(stats.playerId) }));
-  return { players: standings, matchCount: matches.length };
+    finishedMatches,
+    matchPlayerStats: matchPlayerStats.filter((row) => matchIds.has(row.match_id))
+  });
+  return {
+    players: activity ? standings.map((stats) => ({ ...stats, ...activity.get(stats.playerId) })) : standings,
+    matchCount: finishedMatches.length
+  };
 }
 
 export async function getRankingWithMatchCount(organizationId: string | null, season: string) {
-  if (!organizationId || season !== "all") return getLiveRanking(organizationId, { season });
+  if (!organizationId || season !== "all") return getLiveRanking(organizationId, season);
 
-  // Historical standings can come from a snapshot. No single player necessarily played every match.
-  const [players, result] = await Promise.all([
-    getPlayersWithStats(organizationId, { season }),
-    createSupabasePublicClient().from("matches").select("id", { head: true, count: "exact" })
+  const supabase = createSupabasePublicClient();
+  const standings = await readOrganizationPublicStandingsSnapshot(supabase, organizationId);
+  if (!standings || !hasCurrentStandingsData(standings)) return getLiveRanking(organizationId, season);
+
+  // Current injury and calendar absence must not depend on cached activity. No single
+  // player necessarily played every match, so a cached table also needs a group count.
+  const [roster, result] = await Promise.all([
+    readAllRows((from, to) => supabase.from("public_players")
+      .select("id, is_injured").eq("organization_id", organizationId).eq("active", true).order("id").range(from, to)),
+    supabase.from("matches").select("id", { head: true, count: "exact" })
       .eq("organization_id", organizationId).eq("status", "finished")
   ]);
+  const currentPlayers = indexBy(roster);
+  const now = new Date();
+  const players = standings.filter((player) => currentPlayers.has(player.playerId)).map((player) => {
+    const isInjured = currentPlayers.get(player.playerId)?.is_injured === true;
+    return {
+      ...player,
+      isInjured,
+      isAbsent: isPlayerAbsent({
+        isInjured,
+        matchesSinceLastPlayed: player.matchesSinceLastPlayed ?? 0,
+        lastPlayedAt: player.lastPlayedAt ?? null
+      }, now)
+    };
+  });
   return { players, matchCount: result.error ? null : result.count };
 }
 
-export async function getPlayersWithStats(
-  organizationId: string | null,
-  options?: {
-    season?: SeasonFilterInput;
-  }
-) {
-  if (!organizationId) return [];
-
-  if (normalizeSeasonFilter(options?.season) === "all") {
-    const supabase = createSupabasePublicClient();
-    const standings = await readOrganizationPublicStandingsSnapshot(supabase, organizationId);
-    if (standings && hasCurrentStandingsData(standings)) {
-      // Current injury and calendar absence must not depend on cached activity.
-      const players = await readAllRows((from, to) => supabase.from("public_players")
-        .select("id, is_injured").eq("organization_id", organizationId).eq("active", true).order("id").range(from, to));
-      const currentPlayers = new Map(players.map((player) => [player.id, player]));
-      const now = new Date();
-      return standings.filter((player) => currentPlayers.has(player.playerId)).map((player) => {
-        const isInjured = currentPlayers.get(player.playerId)?.is_injured === true;
-        return {
-          ...player,
-          isInjured,
-          isAbsent: isPlayerAbsent({
-            isInjured,
-            matchesSinceLastPlayed: player.matchesSinceLastPlayed ?? 0,
-            lastPlayedAt: player.lastPlayedAt ?? null
-          }, now)
-        };
-      });
-    }
-  }
-
-  return getPlayersWithStatsLive(organizationId, options);
+export async function getPlayersWithStats(organizationId: string | null, options?: { season?: SeasonFilterInput }) {
+  return (await getRankingWithMatchCount(organizationId, normalizeSeasonFilter(options?.season))).players;
 }
 
-export async function getPlayerDetails(playerId: string, organizationKey?: string | null) {
+// Metadata and the page share a public read only within the same render request.
+export const getPlayerDetails = cache(async (playerId: string, organizationKey?: string | null) => {
   const supabase = createSupabasePublicClient();
-  let query = supabase.from("public_players").select("*").eq("id", playerId).eq("active", true);
+  let query = supabase.from("public_players")
+    .select("id, organization_id, full_name, current_rating, is_injured, photo_path, photo_updated_at")
+    .eq("id", playerId).eq("active", true);
 
-  if (organizationKey) {
+  if (organizationKey != null) {
     const organizationId = await resolvePublicOrganizationId(organizationKey);
     if (!organizationId) return null;
     query = query.eq("organization_id", organizationId);
   }
 
   const { data: player, error: playerError } = await query.maybeSingle();
+  if (playerError?.code === "22P02") return null;
   if (playerError) throw new Error(playerError.message);
   if (!player) return null;
 
@@ -710,12 +626,9 @@ export async function getPlayerDetails(playerId: string, organizationKey?: strin
     playerStats,
     ratingHistory: ratingHistory ?? []
   };
-}
+});
 
-function normalizeMatchCard(
-  match: Pick<MatchRow, "id" | "scheduled_at" | "modality" | "status" | "season_id" | "team_a_label" | "team_b_label">,
-  result?: Database["public"]["Tables"]["match_result"]["Row"] | null
-) {
+function normalizeMatchCard(match: MatchCardRow, result?: MatchCardResult | null) {
   return {
     id: match.id,
     scheduledAt: match.scheduled_at,
@@ -736,13 +649,14 @@ function normalizePositiveInteger(value: number | undefined, fallback: number) {
   return Math.max(1, Math.floor(value as number));
 }
 
-async function fetchMatchResultsByIds(supabase: SupabaseServerClient, matchIds: string[]) {
-  if (!matchIds.length) {
-    return new Map<string, Database["public"]["Tables"]["match_result"]["Row"]>();
-  }
-
-  const data = await readRowsByIds(matchIds, (ids, from, to) => supabase.from("match_result").select("*")
-    .in("match_id", ids).order("id").range(from, to));
+async function fetchMatchResultsByIds(supabase: SupabaseServerClient, matchIds: string[], includeNotes = false) {
+  const data = await readRowsByIds<MatchCardResult>(matchIds, (ids, from, to) => {
+    const table = supabase.from("match_result");
+    const query = includeNotes
+      ? table.select("match_id, winner_team, score_a, score_b, mvp_player_id, mvp_display_name, notes")
+      : table.select("match_id, winner_team, score_a, score_b, mvp_player_id, mvp_display_name");
+    return query.in("match_id", ids).order("id").range(from, to);
+  });
   return new Map(data.map((result) => [result.match_id, result]));
 }
 
@@ -767,7 +681,7 @@ async function getMatchHistoryCardsPageLive(
   }
 
   const supabase = createSupabasePublicClient();
-  const seasonFilter = await resolveSeasonFilter(supabase, organizationId, params?.season);
+  const seasonFilter = await resolveSeasonFilter(organizationId, params?.season);
   if (seasonFilter.mode === "empty") return buildSnapshotMatchHistoryPage({ organizationId, matchHistory: [], page, pageSize });
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
@@ -781,7 +695,7 @@ async function getMatchHistoryCardsPageLive(
     return query;
   };
 
-  const response = await historyQuery().order("scheduled_at", { ascending: false }).range(from, to);
+  const response = await historyQuery().order("scheduled_at", { ascending: false }).order("id").range(from, to);
   let finishedMatches = response.data;
   let count = response.count;
   if (response.error?.code === "PGRST103") {
@@ -866,7 +780,7 @@ export async function getMatchCalendarActivity(
   if (!organizationId) return { matches: [], season: null };
 
   const supabase = createSupabasePublicClient();
-  const seasonFilter = await resolveSeasonFilter(supabase, organizationId, season);
+  const seasonFilter = await resolveSeasonFilter(organizationId, season);
   if (seasonFilter.mode === "empty") return { matches: [], season: null };
   const matches = await readAllRows((from, to) => {
     let query = supabase
@@ -902,19 +816,20 @@ export async function refreshOrganizationPublicSnapshot(organizationId: string) 
   if (expectedRevision === null) return null;
   const [upcomingMatches, source] = await Promise.all([
     getConfirmedMatchSummariesLive(publicClient, organizationId),
-    readRankingData(publicClient, organizationId, { snapshot: true })
+    readRankingData(publicClient, organizationId, "current", "snapshot")
   ]);
-
-  const current = calculateRanking(source, source.seasonFilter);
-  const allTime = calculateRanking(source, { mode: "all", season: null });
+  // One consistent set of results and starting players feeds all three projections.
+  const currentStandings = computeRanking(source, source.seasonFilter).players;
+  const { players: allTimeStandings, matchCount } = computeRanking(source, { mode: "all", season: null });
+  const summary = {
+    totalPlayers: allTimeStandings.length,
+    totalFinishedMatches: matchCount,
+    upcomingMatches,
+    topPlayers: buildTopPlayersFromStandings(currentStandings)
+  };
   const payload = buildOrganizationPublicSnapshotPayload({
-    summary: {
-      totalPlayers: source.players.length,
-      totalFinishedMatches: allTime.matchCount,
-      upcomingMatches,
-      topPlayers: buildTopPlayersFromStandings(current.players)
-    },
-    standings: allTime.players,
+    summary,
+    standings: allTimeStandings,
     matchHistory: source.matchHistory
   });
   const writer = await createSupabaseServerClient();
@@ -941,12 +856,13 @@ export async function getUpcomingConfirmedMatches(organizationId: string | null)
 
   const supabase = createSupabasePublicClient();
   const now = getCurrentMatchDateTimeIso();
-  const data = await readAllRows((from, to) => supabase.from("matches").select("*")
+  const data = await readAllRows((from, to) => supabase.from("matches")
+    .select("id, scheduled_at, modality, location, confirmed_option_id, goalkeeper_player_ids, team_a_label, team_b_label")
     .eq("organization_id", organizationId).eq("status", "confirmed").gt("scheduled_at", now)
     .order("scheduled_at", { ascending: true }).order("id").range(from, to));
 
   const [matchesWithTeams, substitutesByMatch] = await Promise.all([
-    fetchMatchTeams(supabase, data ?? []),
+    fetchMatchTeams(supabase, data, new Map<string, MatchCardResult>()),
     fetchPublicMatchSubstitutes(supabase, (data ?? []).filter((match) => supportsMatchExtras(match.modality)).map((match) => match.id), organizationId)
   ]);
   const playerIds = matchesWithTeams.flatMap((match) => [...match.teamAPlayerIds, ...match.teamBPlayerIds]);
@@ -954,7 +870,7 @@ export async function getUpcomingConfirmedMatches(organizationId: string | null)
 
   const [players, safeOptionGuests] = await Promise.all([
     readRowsByIds(playerIds, (ids, from, to) => supabase.from("public_players")
-      .select("id, full_name, current_rating, photo_path, photo_updated_at").eq("organization_id", organizationId).in("id", ids).order("id").range(from, to)),
+      .select("id, full_name, current_rating, photo_path, photo_updated_at").eq("organization_id", organizationId).eq("active", true).in("id", ids).order("id").range(from, to)),
     readOptionalGuestRows(() => readRowsByIds(optionIds, (ids, from, to) => supabase.from("team_option_guests")
       .select("team_option_id, guest_id, team").in("team_option_id", ids).order("id").range(from, to)))
   ]);
@@ -1011,28 +927,30 @@ export async function getUpcomingConfirmedMatches(organizationId: string | null)
   });
 }
 
-export async function getMatchDetails(matchId: string, organizationKey?: string | null) {
+export const getMatchDetails = cache(async (matchId: string, organizationKey?: string | null) => {
   const supabase = createSupabasePublicClient();
-  let query = supabase.from("matches").select("*").eq("id", matchId);
+  let query = supabase.from("matches")
+    .select("id, organization_id, scheduled_at, status, modality, location, confirmed_option_id, goalkeeper_player_ids, team_a_label, team_b_label, formation_data, lineup_snapshot")
+    .eq("id", matchId);
 
-  if (organizationKey) {
-    const organizationId = await resolvePublicOrganizationId(organizationKey);
-    if (!organizationId) return null;
-    query = query.eq("organization_id", organizationId);
-  }
+  const organization = organizationKey != null ? await findActivePublicOrganization(organizationKey) : null;
+  if (organizationKey != null && !organization) return null;
+  if (organization) query = query.eq("organization_id", organization.id);
 
   const { data: match, error: matchError } = await query.maybeSingle();
+  if (matchError?.code === "22P02") return null;
   if (matchError) throw new Error(matchError.message);
   if (!match) return null;
 
   const finishedLineup = match.status === "finished" ? readMatchLineupSnapshot(match.lineup_snapshot) : undefined;
   const [withTeams, substitutesByMatch] = await Promise.all([
-    fetchMatchTeams(supabase, [match]),
+    fetchMatchTeams(supabase, [match], fetchMatchResultsByIds(supabase, [match.id], true)),
     fetchPublicMatchSubstitutes(supabase, supportsMatchExtras(match.modality) ? [matchId] : [], match.organization_id, finishedLineup)
   ]);
   const details = withTeams[0];
   if (!details) {
     return {
+      organization,
       match,
       result: null,
       substitutes: substitutesByMatch.get(matchId) ?? [],
@@ -1075,6 +993,7 @@ export async function getMatchDetails(matchId: string, organizationKey?: string 
   );
 
   return {
+    organization,
     match: details.match,
     result: details.result,
     substitutes: (substitutesByMatch.get(matchId) ?? []).filter((player) => player.is_guest
@@ -1095,4 +1014,4 @@ export async function getMatchDetails(matchId: string, organizationKey?: string 
         .filter(notNull)
     ])
   };
-}
+});

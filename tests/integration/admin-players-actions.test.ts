@@ -52,7 +52,7 @@ vi.mock("@/lib/player-photos", async (importOriginal) => ({
   optimizePlayerAvatarImage: vi.fn(async () => Buffer.from("webp"))
 }));
 
-import { bulkCreatePlayersAction, bulkUpdatePlayersAction, createPlayerAction, setPlayerArchivedAction, setPlayerInjuryAction, uploadPlayerPhotoAction } from "@/app/admin/(panel)/players/actions";
+import { bulkCreatePlayersAction, bulkUpdatePlayersAction, createPlayerAction, deletePlayerAction, setPlayerArchivedAction, setPlayerInjuryAction, uploadPlayerPhotoAction } from "@/app/admin/(panel)/players/actions";
 import { assertOrganizationAdminAction } from "@/lib/auth/admin";
 import { refreshOrganizationPublicSnapshotSafe } from "@/lib/queries/public";
 import { createFakeSupabase } from "../helpers/fake-supabase";
@@ -285,6 +285,50 @@ describe("admin players actions", () => {
     expect(fake.find("players", (row) => row.id === "existing")?.skill_level).toBe(2);
     expect(fake.find("players", (row) => row.full_name === "Nico López")).toMatchObject({ organization_id: organizationId, initial_rank: 4, display_order: 5, skill_level: 5 });
   });
+  it("distingue el cupo del grupo de los duplicados sin perder la lista", async () => {
+    const fake = createFakeSupabase({
+      players: Array.from({ length: 29 }, (_, index) => ({ organization_id: organizationId, full_name: "Jugador " + index })),
+      queryFailures: { players: { insert: "Cada grupo admite un maximo de 30 jugadores activos." } }
+    });
+    createSupabaseServerClientMock.mockResolvedValue(fake.client);
+    const form = new FormData();
+    form.set("organizationId", organizationId);
+    form.set("names", "Jugador 1\nAna Pérez\nAna Pérez\nNico López");
+    const result = await bulkCreatePlayersAction({ error: null }, form);
+    expect(result.error).toMatch(/2 nuevos.*1 lugar.*30 jugadores activos/);
+    expect(fake.table("players")).toHaveLength(29);
+  });
+  it("deja el cupo en manos de la base y conserva la modalidad incluso cuando acepta más de 30", async () => {
+    const fake = createFakeSupabase({ players: Array.from({ length: 30 }, (_, index) => ({ organization_id: organizationId, full_name: "Jugador " + index })) });
+    createSupabaseServerClientMock.mockResolvedValue(fake.client);
+    const form = new FormData();
+    form.set("organizationId", organizationId);
+    form.set("modality", "5v5");
+    form.set("names", "Ana Pérez");
+    await expect(bulkCreatePlayersAction({ error: null }, form)).rejects.toMatchObject({ digest: expect.stringContaining("modality=5v5") });
+    expect(fake.table("players")).toHaveLength(31);
+  });
+  it("distingue una baja con historial de un borrado", async () => {
+    const fake = createFakeSupabase({ players: [{ id: playerId, organization_id: organizationId, full_name: "Ana Pérez" }] });
+    createSupabaseServerClientMock.mockResolvedValue({ ...fake.client, rpc: async () => ({ data: { disposition: "archived" }, error: null }) });
+    const form = new FormData();
+    form.set("organizationId", organizationId);
+    form.set("deletePlayerId", playerId);
+    await expect(deletePlayerAction(form)).rejects.toMatchObject({ digest: expect.stringContaining(encodeURIComponent("Se conservaron sus partidos")) });
+  });
+  it("indica resolver el partido pendiente cuando la baja está bloqueada y conserva la modalidad elegida", async () => {
+    const fake = createFakeSupabase({ players: [{ id: playerId, organization_id: organizationId, full_name: "Ana Pérez" }] });
+    createSupabaseServerClientMock.mockResolvedValue({ ...fake.client, rpc: async () => ({ data: null, error: { code: "PT409" } }) });
+    const form = new FormData();
+    form.set("organizationId", organizationId);
+    form.set("modality", "5v5");
+    form.set("deletePlayerId", playerId);
+    await expect(deletePlayerAction(form)).rejects.toMatchObject({
+      digest: expect.stringContaining("modality=5v5&error=" + encodeURIComponent("Resolvé primero el partido pendiente"))
+    });
+    expect(fake.find("players", (row) => row.id === playerId)?.active).toBe(true);
+    expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
+  });
   it("rechaza toda la lista inválida antes de escribir", async () => {
     const fake = createFakeSupabase({ players: [] });
     createSupabaseServerClientMock.mockResolvedValue(fake.client);
@@ -402,6 +446,16 @@ describe("admin players actions", () => {
     } }]);
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/players");
     expect(refreshOrganizationPublicSnapshotSafe).toHaveBeenCalledWith(organizationId);
+  });
+
+  it("detecta nombres repetidos al normalizar la planilla antes de enviarla", async () => {
+    const form = rosterForm([{ id: playerId }, { id: otherPlayerId }]);
+    form.delete("fullName");
+    form.append("fullName", "Ana Pérez");
+    form.append("fullName", " ANA  PÉREZ ");
+    await expect(bulkUpdatePlayersAction(form)).rejects.toMatchObject({ digest: expect.stringContaining(encodeURIComponent("Hay nombres repetidos")) });
+    expect(createSupabaseServerClientMock).not.toHaveBeenCalled();
+    expect(refreshOrganizationPublicSnapshotSafe).not.toHaveBeenCalled();
   });
 
   it("pide recargar una planilla sin versión antes de escribir", async () => {

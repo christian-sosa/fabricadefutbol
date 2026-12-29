@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ActivePublicGroup } from "@/components/groups/active-public-group";
+import { GroupPicker } from "@/components/groups/group-picker";
 
 import { GroupShareActions } from "@/components/groups/group-share-actions";
 import { OrganizationImage } from "@/components/groups/organization-image";
@@ -32,7 +34,7 @@ export default async function GroupsPage({ searchParams }: {
   const resolvedSearchParams = await searchParams;
   const selectedSeason = parseMatchHistorySeason(resolvedSearchParams.season);
   const [{ organizations, selectedOrganization }, viewerAdminOrganizations] = await Promise.all([
-    resolvePublicOrganization(resolvedSearchParams.org, { defaultContext: "home" }),
+    resolvePublicOrganization(resolvedSearchParams.org),
     getViewerAdminOrganizations()
   ]);
   const summary = await getHomeSummary(selectedOrganization?.id ?? null);
@@ -61,6 +63,7 @@ export default async function GroupsPage({ searchParams }: {
     <div className="space-y-5" data-groups-revision={productionRevision}>
       {selectedOrganization ? (
         <>
+          <ActivePublicGroup name={selectedOrganization.name} slug={selectedOrganization.slug} />
           <header className="space-y-4">
             <div className="flex items-center gap-4">
               <OrganizationImage
@@ -147,12 +150,8 @@ export default async function GroupsPage({ searchParams }: {
           <GroupShareActions groupName={selectedOrganization.name} groupUrl={groupShareUrl ?? undefined} rankingUrl={rankingShareUrl ?? undefined} source="groups_page" />
         </>
       ) : (
-        <section className="space-y-4">
-          <h1 className="text-3xl font-black text-slate-100">Grupos</h1>
-          <p className="text-sm text-slate-400">Elegí tu grupo para ver el ranking, los resultados y el próximo partido.</p>
-          {groupSwitcher}
-          <Card><CardTitle>No hay grupos públicos cargados</CardTitle><CardDescription className="mt-2">Cuando haya un grupo público, vas a encontrarlo acá.</CardDescription></Card>
-        </section>
+        <GroupPicker title="Grupos" basePath="/groups" unavailable={resolvedSearchParams.org != null}
+          organizations={organizations} quickOrganizations={viewerAdminOrganizations} />
       )}
       <PublicGroupGrowthCta source="groups_page" />
     </div>

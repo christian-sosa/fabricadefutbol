@@ -16,6 +16,7 @@ import {
 import { formResultLineup, formResultVersion } from "@/lib/domain/match-result";
 import { matchScorersSchema } from "@/lib/domain/match-scorers";
 import { matchDateAndTimeToIso, matchIsoToDateInput } from "@/lib/match-datetime";
+import { formActionResult } from "@/lib/form-action-result";
 import { isNextRedirectError } from "@/lib/next-redirect";
 import { withOrgQuery } from "@/lib/org";
 import { refreshOrganizationPublicSnapshotSafe } from "@/lib/queries/public";
@@ -28,10 +29,14 @@ const confirmSchema = z.object({
   teamBLabel: z.string().max(TEAM_LABEL_MAX_LENGTH, `El nombre del segundo equipo no puede superar ${TEAM_LABEL_MAX_LENGTH} caracteres.`).optional()
 });
 
+const goalsError = "Completá los goles de ambos equipos. Si no hubo goles, escribí 0.";
+const goalsSchema = z.string({ invalid_type_error: goalsError }).trim().regex(/^\d+$/, goalsError)
+  .transform(Number).refine(Number.isSafeInteger, goalsError);
+
 const resultSchema = z.object({
   expectedVersion: formResultVersion,
-  scoreA: z.coerce.number().int().nonnegative(),
-  scoreB: z.coerce.number().int().nonnegative(),
+  scoreA: goalsSchema,
+  scoreB: goalsSchema,
   notes: z.string().optional(),
   mvpParticipantId: z.string().optional(),
   scorersPayload: z.string().optional(),
@@ -39,7 +44,7 @@ const resultSchema = z.object({
 });
 
 const lineupAdjustmentPayloadSchema = z.object({
-  expectedVersion: z.coerce.number().int().nonnegative(),
+  expectedVersion: formResultVersion,
   lineupPayload: z.string().min(1, "La formacion final enviada es invalida.")
 });
 
@@ -65,11 +70,11 @@ function buildPath(matchId: string, organizationKey: string, error?: string) {
   return `${basePath}${separator}error=${encodeURIComponent(error)}`;
 }
 
-function buildAdminMatchesPath(organizationKey: string, success?: string) {
+function buildAdminMatchesPath(organizationKey: string, success?: string, savedMatchId?: string) {
   const basePath = withOrgQuery("/admin/matches?view=edit", organizationKey);
   if (!success) return basePath;
-  const separator = basePath.includes("?") ? "&" : "?";
-  return `${basePath}${separator}success=${encodeURIComponent(success)}`;
+  const savedMatch = savedMatchId ? `&savedMatch=${encodeURIComponent(savedMatchId)}` : "";
+  return `${basePath}&success=${encodeURIComponent(success)}${savedMatch}`;
 }
 
 function buildPublicMatchPath(matchId: string, organizationKey: string) {
@@ -81,6 +86,7 @@ function revalidateMatchPaths(matchId: string) {
   revalidatePath("/admin/matches");
   revalidatePath(`/admin/matches/${matchId}`);
   revalidatePath(`/admin/matches/${matchId}/result`);
+  revalidatePath(`/admin/matches/${matchId}/lineup`);
   revalidatePath("/matches");
   revalidatePath(`/matches/${matchId}`);
   revalidatePath("/upcoming");
@@ -217,7 +223,7 @@ export async function saveResultAction(matchId: string, organizationId: string, 
 
     await refreshOrganizationPublicSnapshotSafe(organizationId);
     revalidateMatchPaths(matchId);
-    redirect(buildAdminMatchesPath(organizationQueryKey, "Resultado guardado."));
+    redirect(buildAdminMatchesPath(organizationQueryKey, "Resultado guardado.", matchId));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     const message = error instanceof Error ? error.message : "No se pudo guardar resultado.";
@@ -275,12 +281,20 @@ export async function saveLineupBeforeResultAction(
     });
 
     revalidateMatchPaths(matchId);
-    redirect(buildPath(matchId, organizationQueryKey));
+    redirect(`${buildPath(matchId, organizationQueryKey)}&lineupSaved=1`);
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     const message = error instanceof Error ? error.message : "No se pudo guardar la formacion final.";
     redirect(buildPath(matchId, organizationQueryKey, message));
   }
+}
+
+export async function updateLineupFormAction(matchId: string, organizationId: string, formData: FormData) {
+  return formActionResult(
+    saveLineupBeforeResultAction.bind(null, matchId, organizationId),
+    formData,
+    `/admin/matches/${matchId}`
+  );
 }
 
 export async function updateMatchAction(matchId: string, organizationId: string, formData: FormData) {
@@ -406,13 +420,22 @@ export async function updateMatchTeamLabelsAction(matchId: string, organizationI
   }
 }
 
-export async function deleteMatchAction(matchId: string, organizationId: string, expectedVersion?: number) {
+export async function deleteMatchAction(
+  matchId: string,
+  organizationId: string,
+  expectedStatus: string | undefined,
+  expectedVersion: number | undefined
+) {
   const organizationQueryKey = await getOrganizationQueryKeyById(organizationId);
   try {
     await assertOrganizationAdminAction(organizationId);
 
     const supabase = await createSupabaseServerClient();
-    if (expectedVersion !== undefined) {
+    const conflict = "El partido cambió. Recargá la página y revisalo antes de borrar.";
+    if (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+      throw new Error(conflict);
+    }
+    if (expectedStatus === "finished") {
       const { error } = await supabase.rpc("delete_group_match", {
         p_match_id: matchId,
         p_organization_id: organizationId,
@@ -425,28 +448,8 @@ export async function deleteMatchAction(matchId: string, organizationId: string,
       redirect(buildAdminMatchesPath(organizationQueryKey, "Partido eliminado."));
     }
 
-    const { data: match, error: matchError } = await supabase
-      .from("matches")
-      .select("id, status")
-      .eq("id", matchId)
-      .eq("organization_id", organizationId)
-      .maybeSingle();
-
-    if (matchError) {
-      redirect(buildPath(matchId, organizationQueryKey, matchError.message));
-    }
-
-    if (!match) {
-      redirect(buildPath(matchId, organizationQueryKey, "No se encontro el partido."));
-    }
-
-    const isDraft = match.status === "draft";
-    const isConfirmed = match.status === "confirmed";
-    if (!isDraft && !isConfirmed) {
-      redirect(buildPath(matchId, organizationQueryKey, "Solo puedes borrar partidos en borrador o confirmados sin jugar."));
-    }
-
-    if (isConfirmed) {
+    if (expectedStatus !== "confirmed" && expectedStatus !== "draft") throw new Error(conflict);
+    if (expectedStatus === "confirmed") {
       const { data: result, error: resultError } = await supabase
         .from("match_result")
         .select("id")
@@ -467,21 +470,18 @@ export async function deleteMatchAction(matchId: string, organizationId: string,
       .delete()
       .eq("id", matchId)
       .eq("organization_id", organizationId)
-      .in("status", ["draft", "confirmed"])
+      .eq("status", expectedStatus)
+      .eq("result_version", expectedVersion)
       .select("id")
       .maybeSingle();
     if (deleteError) {
       redirect(buildPath(matchId, organizationQueryKey, deleteError.message));
     }
 
-    if (!deletedMatch) redirect(buildPath(matchId, organizationQueryKey, "El partido cambio mientras lo editabas. Recarga antes de continuar."));
+    if (!deletedMatch) throw new Error(conflict);
 
     await refreshOrganizationPublicSnapshotSafe(organizationId);
-    revalidatePath("/admin");
-    revalidatePath("/matches");
-    revalidatePath("/upcoming");
-    revalidatePath("/players");
-    revalidatePath("/ranking");
+    revalidateMatchPaths(matchId);
     redirect(withOrgQuery("/admin", organizationQueryKey));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;

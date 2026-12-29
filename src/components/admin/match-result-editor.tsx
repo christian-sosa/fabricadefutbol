@@ -53,8 +53,8 @@ type MatchResultEditorProps = {
   expectedVersion: number;
   defaultAbsencePenaltyParticipantIds?: string[];
   defaultHandicapTeam?: TeamSide | null;
-  defaultScoreA: number;
-  defaultScoreB: number;
+  defaultScoreA: number | null;
+  defaultScoreB: number | null;
   defaultMvpParticipantId?: string | null;
   defaultNotes?: string | null;
   enableScorers?: boolean;
@@ -105,8 +105,8 @@ export function MatchResultEditor({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [incompleteGuestId, setIncompleteGuestId] = useState<number | null>(null);
-  const [scoreAValue, setScoreAValue] = useState(String(defaultScoreA));
-  const [scoreBValue, setScoreBValue] = useState(String(defaultScoreB));
+  const [scoreAValue, setScoreAValue] = useState(String(defaultScoreA ?? ""));
+  const [scoreBValue, setScoreBValue] = useState(String(defaultScoreB ?? ""));
   const [scorerGoals, setScorerGoals] = useState<Record<string, string>>(() => Object.fromEntries(defaultScorers.map((scorer) => [scorer.participantId, String(scorer.goals)])));
   const formId = useId();
 
@@ -296,13 +296,13 @@ export function MatchResultEditor({
 
     try {
       const formData = new FormData(event.currentTarget);
-      const scoreA = Number(formData.get("scoreA"));
-      const scoreB = Number(formData.get("scoreB"));
+      const scoreA = scoreAValue === "" ? NaN : Number(scoreAValue);
+      const scoreB = scoreBValue === "" ? NaN : Number(scoreBValue);
       const notesRaw = formData.get("notes");
       const notes = typeof notesRaw === "string" ? notesRaw : "";
 
       if (!Number.isFinite(scoreA) || !Number.isFinite(scoreB)) {
-        throw new Error("Los puntajes deben ser numeros validos.");
+        throw new Error("Completá los goles de ambos equipos, incluso si fueron cero.");
       }
 
       await onSubmit({
@@ -346,16 +346,32 @@ export function MatchResultEditor({
       <input name="mvpParticipantId" type="hidden" value={selectedMvpParticipantId} />
       {enableScorers ? <input name="scorersPayload" type="hidden" value={JSON.stringify(scorers)} /> : null}
 
-      <section className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-          Resultado final
+      <fieldset className="min-w-0 rounded-xl border border-slate-700 bg-slate-950/60 p-3">
+        <legend className="sr-only">{teamALabel} vs {teamBLabel}</legend>
+        <div className="grid grid-cols-2 items-end gap-3">
+          <div className="min-w-0">
+            <label className="mb-2 block break-words text-center text-sm font-semibold text-slate-200" htmlFor="scoreA">
+              Goles de {teamALabel}
+            </label>
+            <Input className="min-h-14 min-w-0 text-center text-2xl font-bold tabular-nums sm:text-2xl" inputMode="numeric"
+              value={scoreAValue} onChange={(event) => setScoreAValue(event.target.value)} id="scoreA" min={0} step={1} name="scoreA" required type="number" />
+          </div>
+          <div className="min-w-0">
+            <label className="mb-2 block break-words text-center text-sm font-semibold text-slate-200" htmlFor="scoreB">
+              Goles de {teamBLabel}
+            </label>
+            <Input className="min-h-14 min-w-0 text-center text-2xl font-bold tabular-nums sm:text-2xl" inputMode="numeric"
+              value={scoreBValue} onChange={(event) => setScoreBValue(event.target.value)} id="scoreB" min={0} step={1} name="scoreB" required type="number" />
+          </div>
+        </div>
+        <p className="mt-2 break-words text-center text-sm text-slate-300" role="status">
+          {scoreAValue === "" || scoreBValue === "" ? "Ingresá ambos marcadores, incluso si fueron cero."
+            : Number(scoreAValue) === Number(scoreBValue) ? "Empate"
+              : `Ganó ${Number(scoreAValue) > Number(scoreBValue) ? teamALabel : teamBLabel}`}
         </p>
-        <p className="mt-1 text-xl font-black text-white">
-          {teamALabel} vs {teamBLabel}
-        </p>
-      </section>
+      </fieldset>
 
-      <section className="grid gap-3 md:grid-cols-2">
+      <section className="grid gap-3 break-words md:grid-cols-2">
         <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
             Equipo {teamALabel}
@@ -374,29 +390,19 @@ export function MatchResultEditor({
         </div>
       </section>
 
-      <div className="grid gap-3 md:grid-cols-4">
-        <div>
-          <label className="mb-1 block text-sm font-semibold text-slate-200" htmlFor="scoreA">
-            Goles de {teamALabel}
-          </label>
-          <Input value={scoreAValue} onChange={(event) => setScoreAValue(event.target.value)} id="scoreA" min={0} step={1} name="scoreA" required type="number" />
-        </div>
-        <div>
-          <label className="mb-1 block text-sm font-semibold text-slate-200" htmlFor="scoreB">
-            Goles de {teamBLabel}
-          </label>
-          <Input value={scoreBValue} onChange={(event) => setScoreBValue(event.target.value)} id="scoreB" min={0} step={1} name="scoreB" required type="number" />
-        </div>
-        <div className="md:col-span-2">
+      <div>
           <label className="mb-1 block text-sm font-semibold text-slate-200" htmlFor={`${formId}-notes`}>Notas opcionales</label>
+          <p className="mb-2 text-sm text-slate-300" id={`${formId}-notes-visibility`}>
+            Son públicas. Quien abra el enlace podrá leerlas. Evitá incluir datos personales o de salud.
+          </p>
           <Textarea
+            aria-describedby={`${formId}-notes-visibility`}
             defaultValue={defaultNotes ?? ""}
             id={`${formId}-notes`}
             name="notes"
             placeholder="Notas opcionales"
-            rows={3}
+            rows={2}
           />
-        </div>
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
@@ -772,7 +778,7 @@ export function MatchResultEditor({
       </div>
 
       <div>
-        <Button disabled={isSubmitting} type="submit">
+        <Button className="w-full sm:w-auto" disabled={isSubmitting} type="submit">
           {isSubmitting ? "Guardando..." : submitLabel}
         </Button>
         {submitError ? <p className="mt-2 text-sm font-semibold text-danger" role="alert">{submitError}</p> : null}

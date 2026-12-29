@@ -1,3 +1,4 @@
+import { PublicGroupProvider } from "@/components/groups/active-public-group";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PrivateTelemetry } from "@/components/analytics/private-telemetry";
@@ -70,12 +71,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a className="skip-link" href="#contenido-principal">
           Saltar al contenido
         </a>
-        <Suspense fallback={<div className="sticky top-0 z-30 h-[57px] border-b border-slate-800 bg-slate-950/85" />}>
-          <SiteHeader initialIsAuthenticated={false} />
-        </Suspense>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 md:py-8" id="contenido-principal">
-          {children}
-        </main>
+        <PublicGroupProvider>
+          <Suspense fallback={<div className="sticky top-0 z-30 h-[57px] border-b border-slate-800 bg-slate-950/85" />}>
+            <SiteHeader initialIsAuthenticated={false} />
+          </Suspense>
+          <main className="mx-auto w-full max-w-6xl px-4 py-6 md:py-8" id="contenido-principal">
+            {children}
+          </main>
+        </PublicGroupProvider>
         <Suspense fallback={<div className="h-[280px] border-t border-slate-800 bg-slate-950/80" />}>
           <SiteFooter />
         </Suspense>

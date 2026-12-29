@@ -51,11 +51,12 @@ describe("server authorization behavior", () => {
     clientFor({superadmin: true, groups: [{...group, archived_at: "2026-01-01"}]});
     await expect(assertOrganizationAdminAction(group.id)).rejects.toThrow("archivado");
   });
-  it("selects authorized groups by slug or ID and falls back without granting access to another group", async () => {
+  it("selects authorized groups by slug or ID and never substitutes a different group on a stale link", async () => {
     clientFor({groups: [group, {...group, id: "group-2", slug: "two", name: "Two"}]});
     await expect(requireAdminOrganization("TWO")).resolves.toMatchObject({selectedOrganization: {id: "group-2"}});
     await expect(requireAdminOrganization(group.id)).resolves.toMatchObject({selectedOrganization: {id: group.id}});
-    await expect(requireAdminOrganization("unknown")).resolves.toMatchObject({selectedOrganization: {id: group.id}});
+    await expect(requireAdminOrganization("unknown")).rejects.toThrow("Redirect /admin?view=groups&error=");
+    await expect(requireAdminOrganization()).rejects.toThrow("Redirect /admin?view=groups");
     await expect(getOrganizationQueryKeyById(group.id)).resolves.toBe("one");
     await expect(getOrganizationQueryKeyById("missing")).resolves.toBe("missing");
     clientFor({groups: []});

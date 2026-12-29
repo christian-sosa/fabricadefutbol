@@ -12,10 +12,11 @@ type MatchHistoryToolbarProps = {
   seasons: OrganizationSeasonOption[];
   page: number;
   matchCount?: number;
+  includesCancelled?: boolean;
   calendar?: boolean;
 };
 
-export function MatchHistoryToolbar({ organizationSlug, season, seasons, page, matchCount, calendar }: MatchHistoryToolbarProps) {
+export function MatchHistoryToolbar({ organizationSlug, season, seasons, page, matchCount, includesCancelled, calendar }: MatchHistoryToolbarProps) {
   return (
     <SeasonToolbar
       basePath="/matches"
@@ -24,6 +25,7 @@ export function MatchHistoryToolbar({ organizationSlug, season, seasons, page, m
       seasons={seasons}
       view={calendar ? "calendar" : undefined}
       matchCount={matchCount}
+      countNote={includesCancelled ? "se cuentan los cancelados" : undefined}
     >
       <Link
         className={cn(secondaryActionClass, "gap-1.5 max-sm:border-transparent max-sm:bg-transparent max-sm:px-1 max-sm:text-xs max-sm:text-accent")}

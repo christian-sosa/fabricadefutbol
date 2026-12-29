@@ -83,7 +83,17 @@ describe("server history page", () => {
     resolveOrganization.mockResolvedValue({ organizations: [], selectedOrganization: null });
     await renderMatches({ view: "calendar" });
     expect(getCalendar).not.toHaveBeenCalled();
-    expect(getHistory).toHaveBeenCalledWith(null, { page: 1, pageSize: 10, season: "current" });
+    expect(getHistory).not.toHaveBeenCalled();
+    expect(getSeasons).not.toHaveBeenCalled();
     expect(screen.queryByRole("link", { name: /Ver calendario|Volver a la lista/ })).not.toBeInTheDocument();
+  });
+
+  it("ofrece elegir un grupo ante un enlace inválido sin mostrar datos ajenos", async () => {
+    resolveOrganization.mockResolvedValue({ organizations: [{ id: "g", slug: "visible", name: "La banda" }], selectedOrganization: null });
+    await renderMatches({ org: "inexistente", view: "calendar" });
+    expect(screen.getByText(/No encontramos este grupo/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "La banda" })).toHaveAttribute("href", "/matches?view=calendar&org=visible");
+    expect(getHistory).not.toHaveBeenCalled();
+    expect(getCalendar).not.toHaveBeenCalled();
   });
 });

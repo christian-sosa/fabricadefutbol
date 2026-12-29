@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 
+import { ActionForm } from "@/components/ui/action-form";
 import { Button } from "@/components/ui/button";
+import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -11,6 +13,7 @@ import {
   GUEST_SKILL_LEVEL_OPTIONS,
   parseGuestSkillLevelValue
 } from "@/lib/domain/skill-level";
+import type { FormActionResult } from "@/lib/form-action-result";
 import { DEFAULT_TEAM_A_LABEL, DEFAULT_TEAM_B_LABEL } from "@/lib/team-labels";
 import { formatRendimiento } from "@/lib/utils";
 import type { TeamSide } from "@/types/domain";
@@ -21,6 +24,7 @@ type ExistingParticipant = {
   rating: number;
   source: "player" | "guest";
   initialTeam: TeamSide | "OUT";
+  isSubstitute?: boolean;
 };
 
 type ReplacementPlayerOption = {
@@ -42,11 +46,11 @@ type GuestDraft = {
 };
 
 type MatchLineupEditorProps = {
-  action: (formData: FormData) => void | Promise<void>;
+  action: (formData: FormData) => Promise<FormActionResult>;
   existingParticipants: ExistingParticipant[];
   availablePlayers: ReplacementPlayerOption[];
-  expectedVersion?: number;
-  submitLabel?: string;
+  expectedVersion: number;
+  goalkeeperPlayerIds?: string[];
   teamALabel?: string;
   teamBLabel?: string;
 };
@@ -59,8 +63,8 @@ export function MatchLineupEditor({
   action,
   existingParticipants,
   availablePlayers,
-  expectedVersion = 0,
-  submitLabel = "Guardar formacion final",
+  expectedVersion,
+  goalkeeperPlayerIds = [],
   teamALabel = DEFAULT_TEAM_A_LABEL,
   teamBLabel = DEFAULT_TEAM_B_LABEL
 }: MatchLineupEditorProps) {
@@ -110,6 +114,11 @@ export function MatchLineupEditor({
   );
 
   const validNewGuests = useMemo(() => newGuests.filter((guest) => isValidGuest(guest)), [newGuests]);
+  const goalkeepers = goalkeeperPlayerIds.map((id) => `player:${id}`);
+  const keepsBothOnOneSide = goalkeepers.length === 2 && assignments[goalkeepers[0]] !== "OUT" &&
+    assignments[goalkeepers[0]] === assignments[goalkeepers[1]];
+  const changed = replacementPlayers.length > 0 || validNewGuests.length > 0 ||
+    existingParticipants.some(({ participantId, initialTeam }) => assignments[participantId] !== initialTeam);
   const teamACount = useMemo(() => {
     const fromParticipants = existingParticipants.filter(
       (participant) => assignments[participant.participantId] === "A"
@@ -126,6 +135,11 @@ export function MatchLineupEditor({
     const fromGuests = validNewGuests.filter((guest) => guest.team === "B").length;
     return fromParticipants + fromReplacementPlayers + fromGuests;
   }, [assignments, existingParticipants, replacementPlayers, validNewGuests]);
+
+  const problem = keepsBothOnOneSide ? "Los arqueros deben quedar en equipos distintos."
+    : validNewGuests.length < newGuests.length ? "Completá el nombre y el nivel de cada invitado o quitá la fila."
+    : !teamACount || !teamBCount ? "Cada equipo necesita al menos un jugador."
+    : null;
 
   const lineupPayload = useMemo(
     () =>
@@ -148,40 +162,44 @@ export function MatchLineupEditor({
   );
 
   return (
-    <form action={action} className="mt-4 space-y-4">
+    <ActionForm action={action} className="mt-4 space-y-4">
       <input name="expectedVersion" type="hidden" value={expectedVersion} />
       <input name="lineupPayload" type="hidden" value={lineupPayload} />
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <p className="text-sm font-semibold text-slate-100">Formacion final</p>
-        <p className="mt-1 text-xs text-slate-400">
-          {teamALabel}: {teamACount} | {teamBLabel}: {teamBCount}
-        </p>
+        <h2 className="text-sm font-semibold text-slate-100">Convocatoria actual</h2>
+        {existingParticipants.some((participant) => participant.isSubstitute) ? (
+          <p className="mt-2 text-sm text-slate-300">
+            Si un suplente queda «Sin equipo», sigue convocado. En el enlace y en WhatsApp figura con el equipo por definir.
+          </p>
+        ) : null}
         <div className="mt-3 space-y-2">
           {existingParticipants.map((participant) => (
             <div
               className="grid gap-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2 md:grid-cols-[1fr_170px]"
               key={participant.participantId}
             >
-              <div className="text-sm text-slate-200">
+              <div className="min-w-0 break-words text-sm text-slate-200">
                 {participant.fullName}
+                {participant.isSubstitute ? <span className="ml-2 text-xs text-amber-200">Suplente</span> : null}
+                {goalkeepers.includes(participant.participantId) ? <span className="ml-2 text-xs text-cyan-200">Arquero</span> : null}
                 <span className="ml-2 text-xs text-slate-400">
                   {participant.source === "guest" ? "Invitado" : `Rendimiento ${formatRendimiento(participant.rating)}`}
                 </span>
               </div>
               <Select
                 aria-label={`Equipo de ${participant.fullName}`}
-                onChange={(event) =>
-                  setAssignments((current) => ({
-                    ...current,
-                    [participant.participantId]: event.target.value as "A" | "B" | "OUT"
-                  }))
-                }
+                onChange={(event) => {
+                  const side = event.target.value as TeamSide | "OUT";
+                  const previous = assignments[participant.participantId];
+                  if (side === "OUT" && previous !== "OUT") setSelectedReplacementTeam(previous);
+                  setAssignments((current) => ({ ...current, [participant.participantId]: side }));
+                }}
                 value={assignments[participant.participantId] ?? "OUT"}
               >
                 <option value="A">{teamALabel}</option>
                 <option value="B">{teamBLabel}</option>
-                <option value="OUT">No juega</option>
+                <option value="OUT">{participant.isSubstitute ? "Sin equipo" : "No juega"}</option>
               </Select>
             </div>
           ))}
@@ -189,7 +207,7 @@ export function MatchLineupEditor({
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <p className="text-sm font-semibold text-slate-100">Subir jugador de la plantilla</p>
+        <h2 className="text-sm font-semibold text-slate-100">Sumar a alguien del plantel</h2>
         <div className="mt-3 grid gap-2 md:grid-cols-[1fr_130px_auto]">
           <Select
             aria-label="Jugador de reemplazo"
@@ -294,7 +312,7 @@ export function MatchLineupEditor({
                   id: guestSequence,
                   name: "",
                   rating: "",
-                  team: "A"
+                  team: selectedReplacementTeam
                 }
               ]);
               setGuestSequence((value) => value + 1);
@@ -306,12 +324,14 @@ export function MatchLineupEditor({
           </Button>
         </div>
         <div className="mt-3 space-y-2">
-          {newGuests.map((guest) => (
+          {newGuests.map((guest, index) => (
             <div
-              className="grid gap-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2 md:grid-cols-[1fr_200px_130px_96px]"
+              className="grid gap-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2 lg:grid-cols-[minmax(0,1fr)_200px_130px_96px]"
               key={guest.id}
             >
               <Input
+                aria-label={`Nombre del invitado ${index + 1}`}
+                maxLength={120}
                 onChange={(event) =>
                   setNewGuests((current) =>
                     current.map((item) =>
@@ -367,7 +387,15 @@ export function MatchLineupEditor({
         </div>
       </div>
 
-      <Button type="submit">{submitLabel}</Button>
-    </form>
+      <div className="sticky bottom-3 z-20 rounded-xl border border-slate-600 bg-slate-950/95 p-3 shadow-lg">
+        <p className="mb-2 break-words text-sm text-slate-200" role="status">
+          {teamALabel} ({teamACount}) · {teamBLabel} ({teamBCount})
+          {problem ? <span className="mt-1 block text-amber-200">{problem}</span> : null}
+        </p>
+        <FormSubmitButton className="w-full sm:w-auto" disabled={!changed || Boolean(problem)} pendingLabel="Actualizando…">
+          Guardar convocatoria
+        </FormSubmitButton>
+      </div>
+    </ActionForm>
   );
 }

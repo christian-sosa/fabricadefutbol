@@ -40,6 +40,7 @@ export type TeamOptionCardProps = {
   teamALabel?: string;
   teamBLabel?: string;
   isConfirmed: boolean;
+  hasSavedLineup?: boolean;
   hideLevels?: boolean;
   showPositions?: boolean;
   goalkeeperPlayerIds?: string[];
@@ -144,7 +145,7 @@ export function TeamOptionCard(props: TeamOptionCardProps) {
   const canConfirm = !isConfirmed && Boolean(confirmAction);
   const teamALabel = (canConfirm && normalizeTeamLabel(nameA)) || props.teamALabel || DEFAULT_TEAM_A_LABEL;
   const teamBLabel = (canConfirm && normalizeTeamLabel(nameB)) || props.teamBLabel || DEFAULT_TEAM_B_LABEL;
-  const balance = hideLevels ? null : getOptionBalance({ ...props, teamALabel, teamBLabel });
+  const balance = hideLevels || (isConfirmed && props.hasSavedLineup) ? null : getOptionBalance({ ...props, teamALabel, teamBLabel });
   const teams = [
     { side: "A", label: teamALabel, players: teamA },
     { side: "B", label: teamBLabel, players: teamB }

@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 
+import { RankingActionsRow, type RankingToolbar } from "@/components/ranking/ranking-actions-row";
 import { Card } from "@/components/ui/card";
 import { PlayerAvatar } from "@/components/ui/player-avatar";
 import { PlayerPhotoModalTrigger } from "@/components/ui/player-photo-modal-trigger";
@@ -66,6 +67,8 @@ type RankingTableQueryProps = {
   organizationId: string | null;
   season?: string;
   initialPlayers?: PlayerComputedStats[];
+  initialMatchCount?: number | null;
+  toolbar?: RankingToolbar;
 };
 
 function getInitialSortDirection(sortKey: SortKey): SortDirection {
@@ -200,14 +203,14 @@ function PlayerActivity({ player }: { player: PlayerComputedStats }) {
   );
 }
 
-export function RankingTableQuery({ organizationId, initialPlayers, season = "current" }: RankingTableQueryProps) {
+export function RankingTableQuery({ organizationId, initialPlayers, initialMatchCount = null, season = "current", toolbar }: RankingTableQueryProps) {
   const { data, isFetching, isError, refetch } = useOrganizationStandingsQuery({
     organizationId,
     season,
-    initialData: initialPlayers
+    initialData: organizationId && initialPlayers ? { organizationId, standings: initialPlayers, matchCount: initialMatchCount } : undefined
   });
 
-  const players = useMemo(() => rankPlayers(data ?? initialPlayers ?? []), [data, initialPlayers]);
+  const players = useMemo(() => rankPlayers(data?.standings ?? initialPlayers ?? []), [data, initialPlayers]);
   const [sortKey, setSortKey] = useState<SortKey>("rank");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [includeAbsent, setIncludeAbsent] = useState(false);
@@ -239,7 +242,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
     setSortDirection(getInitialSortDirection(nextSortKey));
   };
 
-  return (
+  const table = (
     <Card className="overflow-hidden border-slate-800 bg-slate-900/85 p-0">
       <QueryFeedback error={isError} fetching={isFetching} hasData={Boolean(players.length)} onRetry={refetch} />
 
@@ -470,5 +473,11 @@ export function RankingTableQuery({ organizationId, initialPlayers, season = "cu
         </Table>
       </div>
     </Card>
+  );
+  return (
+    <>
+      {toolbar ? <RankingActionsRow {...toolbar} currentSeason={season} matchCount={data ? data.matchCount : initialMatchCount} /> : null}
+      {table}
+    </>
   );
 }

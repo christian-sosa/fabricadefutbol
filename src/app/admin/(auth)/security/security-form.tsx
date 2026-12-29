@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 type Enrollment = { id: string; qr: string; secret: string };
 const FACTOR_NAME_PREFIX = "Fábrica de Fútbol ";
 
-export function SecurityForm() {
+export function SecurityForm({ nextPath }: { nextPath?: string }) {
   const router = useRouter();
   const [supabase] = useState(createSupabaseBrowserClient);
   const [factorId, setFactorId] = useState<string | null>(null);
@@ -72,6 +72,7 @@ export function SecurityForm() {
       if (verifyError) throw verifyError;
       setFactorId(selectedId); setVerified(true); setEnrollment(null); setCode("");
       setSuccess("Segundo factor verificado. Ya podés continuar con tus grupos.");
+      if (nextPath) router.replace(nextPath);
       router.refresh();
     } catch { setError("El código no es válido o venció. Probá con el código actual de tu autenticador."); }
     finally { setPending(false); }

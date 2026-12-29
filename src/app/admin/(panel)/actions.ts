@@ -36,6 +36,7 @@ import {
 } from "@/lib/organization-images";
 import { toUserMessage } from "@/lib/errors";
 import { GROWTH_EVENTS } from "@/lib/growth";
+import { getInvitationAvailability } from "@/lib/queries/invites";
 import { REPLACEABLE_IMAGE_UPLOAD_CACHE_CONTROL } from "@/lib/storage-image-responses";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -55,7 +56,7 @@ const createOrganizationSchema = z.object({
 
 const inviteSchema = z.object({
   organizationId: z.string().uuid(),
-  email: z.string().email("Ingresa un email valido.")
+  email: z.string().trim().email("Ingresá un email válido.")
 });
 
 const revokeInviteSchema = z.object({
@@ -122,41 +123,15 @@ export async function setOrganizationListedAction(formData: FormData) {
   }
 }
 
-async function organizationAlreadyHasAdminWithEmail(params: {
-  organizationId: string;
-  normalizedEmail: string;
-}) {
+async function organizationAlreadyHasAdminWithEmail(adminIds: string[], normalizedEmail: string) {
   const supabaseAdmin = createSupabaseAdminClient();
   if (!supabaseAdmin) return false;
-
-  const { data: memberships, error: membershipsError } = await supabaseAdmin
-    .from("organization_admins")
-    .select("admin_id")
-    .eq("organization_id", params.organizationId);
-
-  if (membershipsError) {
-    throw new Error(membershipsError.message);
-  }
-
-  const adminIds = Array.from(new Set((memberships ?? []).map((row) => row.admin_id)));
-  if (!adminIds.length) return false;
-
-  const { data: authUsers, error: authUsersError } = await supabaseAdmin.auth.admin.listUsers({
-    page: 1,
-    perPage: 1000
-  });
-
-  if (authUsersError) {
-    throw new Error(authUsersError.message);
-  }
-
-  const currentAdminEmails = new Map(
-    (authUsers?.users ?? [])
-      .filter((user) => adminIds.includes(user.id))
-      .map((user) => [user.id, normalizeEmail(user.email ?? "")])
-  );
-
-  return adminIds.some((adminId) => currentAdminEmails.get(adminId) === params.normalizedEmail);
+  const emails = await Promise.all(adminIds.map(async (id) => {
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(id);
+    if (error) throw new Error("No se pudieron verificar los administradores del grupo.");
+    return normalizeEmail(data.user?.email ?? "");
+  }));
+  return emails.includes(normalizedEmail);
 }
 
 async function resolveAdminEmailById(adminId: string) {
@@ -265,6 +240,7 @@ export async function startOrganizationSeasonAction(formData: FormData) {
 }
 
 export async function inviteOrganizationAdminAction(formData: FormData) {
+  let organizationQueryKey: string | undefined;
   try {
     const parsed = inviteSchema.safeParse({
       organizationId: formData.get("organizationId"),
@@ -276,7 +252,7 @@ export async function inviteOrganizationAdminAction(formData: FormData) {
     }
 
     const admin = await assertOrganizationAdminAction(parsed.data.organizationId);
-    const organizationQueryKey = await getOrganizationQueryKeyById(parsed.data.organizationId);
+    organizationQueryKey = await getOrganizationQueryKeyById(parsed.data.organizationId);
     const normalizedEmail = normalizeEmail(parsed.data.email);
     const inviteRateLimit = await checkActionRateLimit({
       scope: "organization-admins:invite",
@@ -293,39 +269,49 @@ export async function inviteOrganizationAdminAction(formData: FormData) {
       redirect(buildAdminAdminsPath(organizationQueryKey, "Tu usuario ya administra este grupo."));
     }
 
-    if (
-      await organizationAlreadyHasAdminWithEmail({
-        organizationId: parsed.data.organizationId,
-        normalizedEmail
-      })
-    ) {
-      redirect(buildAdminAdminsPath(organizationQueryKey, "Ese email ya administra este grupo."));
-    }
-
     const supabase = await createSupabaseServerClient();
-    const [{ count: currentAdmins, error: adminCountError }, { count: pendingInvites, error: inviteCountError }] =
+    const [{ data: memberships, error: adminCountError }, availability] =
       await Promise.all([
         supabase
           .from("organization_admins")
-          .select("id", { count: "exact", head: true })
+          .select("admin_id")
           .eq("organization_id", parsed.data.organizationId),
-        supabase
-          .from("organization_invites")
-          .select("id", { count: "exact", head: true })
-          .eq("organization_id", parsed.data.organizationId)
-          .eq("status", "pending")
+        getInvitationAvailability(supabase, parsed.data.organizationId, normalizedEmail)
       ]);
 
     if (adminCountError) {
       redirect(buildAdminAdminsPath(organizationQueryKey, toUserMessage(adminCountError, "No se pudo verificar los admins actuales.")));
     }
-    if (inviteCountError) {
-      redirect(buildAdminAdminsPath(organizationQueryKey, toUserMessage(inviteCountError, "No se pudo verificar invitaciones pendientes.")));
+    if (availability.alreadyInvited) {
+      redirect(buildAdminAdminsPath(organizationQueryKey, "Ese email ya tiene una invitación vigente. Copiá el enlace de la lista."));
     }
 
-    const slotsUsed = (currentAdmins ?? 0) + (pendingInvites ?? 0);
-    if (slotsUsed >= 4) {
-      redirect(buildAdminAdminsPath(organizationQueryKey, "Este grupo ya alcanzo el maximo de 4 administradores."));
+    const adminIds = (memberships ?? []).map((row) => row.admin_id);
+    if (adminIds.length + availability.count >= 4) {
+      redirect(buildAdminAdminsPath(organizationQueryKey, "Este grupo ya alcanzó el máximo de 4 administradores, incluidas las invitaciones vigentes."));
+    }
+    if (await organizationAlreadyHasAdminWithEmail(adminIds, normalizedEmail)) {
+      redirect(buildAdminAdminsPath(organizationQueryKey, "Ese email ya administra este grupo."));
+    }
+
+    if (availability.expired) {
+      const { data: revoked, error } = await supabase.from("organization_invites")
+        .update({ status: "revoked" })
+        .eq("organization_id", parsed.data.organizationId)
+        .eq("id", availability.expired.id)
+        .eq("email", availability.expired.email)
+        .eq("status", "pending")
+        .lte("expires_at", availability.checkedAt)
+        .select("id").maybeSingle();
+      if (error || !revoked) {
+        redirect(buildAdminAdminsPath(organizationQueryKey, "No se pudo renovar la invitación. Revisá las invitaciones vigentes e intentá de nuevo."));
+      }
+      await recordOrganizationAuditEvent({
+        organizationId: parsed.data.organizationId,
+        eventType: "organization.admin_invite.revoked",
+        actorAdminId: admin.userId, actorEmail: admin.email, targetEmail: normalizedEmail,
+        entityType: "organization_invite", entityId: revoked.id, details: { reason: "expired" }
+      });
     }
 
     const { data: invite, error: inviteError } = await supabase
@@ -366,7 +352,7 @@ export async function inviteOrganizationAdminAction(formData: FormData) {
     redirect(buildAdminAdminsPath(organizationQueryKey));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
-    redirect(buildAdminAdminsPath(undefined, toUserMessage(error, "No se pudo generar la invitacion.")));
+    redirect(buildAdminAdminsPath(organizationQueryKey, toUserMessage(error, "No se pudo generar la invitación.")));
   }
 }
 
