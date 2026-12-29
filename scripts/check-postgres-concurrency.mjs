@@ -700,11 +700,18 @@ async function acceptLastAdminSlot(controller, worker, pids, { rollback }) {
   assert.equal(await acceptInvite(worker, pending), "full");
   await assertInvite(controller, pending, "pending");
   await remove(member);
-  assert.equal(await acceptInvite(worker, pending), "accepted");
+  // A double tap while retrying the same pending link must yield just one
+  // success. A second "accepted" would also emit a second audit event.
+  const retry = await raceAdminWrites(controller, worker, pids, {
+    first: async () => assert.equal(await acceptInvite(controller, pending), "accepted"),
+    second: () => acceptInvite(worker, pending)
+  });
+  if (!retry.ok) throw retry.error;
+  assert.equal(retry.result, "unavailable", "Una misma invitacion solo puede confirmarse una vez.");
   await assertInvite(controller, pending, "accepted", pending.user);
   await assertInvite(controller, winner, "accepted", winner.user);
   assert.deepEqual(await adminIds(controller, group), [thirdAdmin, firstCandidate, secondCandidate]);
-  console.log(`PostgreSQL 17: aceptaciones concurrentes tras ${rollback ? "rollback" : "commit"}, enlace pendiente y reintento verificados.`);
+  console.log(`PostgreSQL 17: aceptaciones concurrentes tras ${rollback ? "rollback" : "commit"}, enlace pendiente y doble reintento simultaneo verificados.`);
 }
 
 async function inviteForExistingAdmin(controller, worker) {

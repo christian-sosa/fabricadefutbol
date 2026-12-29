@@ -72,7 +72,8 @@ describe.skipIf(!upgrades).each(["app_dev", "app_prod"])("%s actualización de i
       expect(await accept(first)).toBe("accepted");
       const afterAcceptance = await invites();
       expect(afterAcceptance[0]).toMatchObject({
-        id: first.invite, invite_token: first.token, status: "accepted", accepted_by: first.user, dated: true
+        id: first.invite, invite_token: first.token, email: "first@example.test", invited_by: owner,
+        status: "accepted", accepted_by: first.user, dated: true
       });
       expect(afterAcceptance[1]).toEqual(previousInvites[1]);
       expect(await accept(first)).toBe("unavailable");
@@ -80,7 +81,7 @@ describe.skipIf(!upgrades).each(["app_dev", "app_prod"])("%s actualización de i
       await expect(db.query(`insert into ${schema}.organization_admins(organization_id,admin_id,created_by)
         values($1,$2,$3)`, [group, second.user, owner])).rejects.toMatchObject({ code: "23514" });
       expect(await invites()).toEqual(afterAcceptance);
-      expect(await members()).toEqual([...previousMembers, expect.objectContaining({ admin_id: first.user })]);
+      expect(await members()).toEqual([...previousMembers, expect.objectContaining({ admin_id: first.user, created_by: first.user })]);
     } finally {
       await db.close();
     }
