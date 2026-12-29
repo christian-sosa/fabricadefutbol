@@ -4,11 +4,13 @@ export function parseMatchHistoryPage(value: string | string[] | null | undefine
   return Number.isSafeInteger(page) && page <= 100_000 ? page : 1;
 }
 
+export function isMatchId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
 export function parseMatchHistorySeason(value: string | string[] | null | undefined) {
   if (value === "all") return value;
-  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-    ? value
-    : "current";
+  return isMatchId(value) ? value : "current";
 }
 
 export function buildMatchHistoryHref(params: {

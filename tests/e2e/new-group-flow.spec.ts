@@ -32,7 +32,7 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   await expect(page.getByRole("link", { name: "Editar planilla", exact: true })).toHaveCount(0);
   const list = [...names, names[0]].map((name, index) => `${index + 1}. ${name}`).join("\n");
   await page.getByLabel("Nombres de jugadores, uno por línea", { exact: true }).fill(list);
-  await expect(page.getByRole("status", { name: "Vista previa de la lista" })).toHaveText("10 jugadores nuevos · 1 repetido");
+  await expect(page.getByRole("status", { name: "Vista previa de la lista" })).toHaveText("10 jugadores nuevos · 1 repetido · 10 activos al guardar");
   await page.screenshot({ path: testInfo.outputPath("alta-lista.png"), animations: "disabled" });
   await page.getByRole("button", { name: "Cargar lista de jugadores", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "10 jugadores cargados." })).toBeVisible();
@@ -51,7 +51,8 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   await expect(page.getByRole("combobox", { name: "Modalidad", exact: true })).toHaveValue("5v5");
   await page.locator('input[name="scheduledDate"]').fill(getCurrentMatchDateInput());
   await page.locator('input[name="scheduledTime"]').fill("20:00");
-  for (const player of roster.data!) await page.locator(`input[name="playerIds"][value="${player.id}"]`).check();
+  await page.getByRole("button", { name: "Convocar a los 10", exact: true }).click();
+  await expect(page.locator('input[name="playerIds"]:checked')).toHaveCount(10);
   const generate = page.getByRole("button", { name: "Crear partido y generar equipos", exact: true });
   const manual = page.getByRole("button", { name: "Crear partido con equipos manuales", exact: true });
   await page.getByRole("button", { name: "Armar a mano", exact: true }).click();

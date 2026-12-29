@@ -1,3 +1,4 @@
+import { isMatchId } from "@/lib/match-history-navigation";
 import { redirect } from "next/navigation";
 import { randomUUID } from "node:crypto";
 
@@ -42,11 +43,11 @@ export default async function NewMatchPage({
       const { data, error: templateError } = await supabase.from("matches").select("id")
         .eq("organization_id", selectedOrganization.id).in("status", ["confirmed", "finished"])
         .lte("scheduled_at", getCurrentMatchDateTimeIso())
-        .order("scheduled_at", { ascending: false }).limit(1).maybeSingle();
+        .order("scheduled_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
       if (templateError) throw new Error(templateError.message);
       repeatId = data?.id ?? "";
     }
-    if (/^[0-9a-f-]{36}$/i.test(repeatId)) {
+    if (isMatchId(repeatId)) {
       const template = await getAdminMatchDetails(repeatId, selectedOrganization.id);
       const option = template?.options.find((row) => row.is_confirmed);
       if (template && option) {
@@ -82,7 +83,8 @@ export default async function NewMatchPage({
       }
     }
   }
-  const error = resolvedSearchParams.error;
+  const error = resolvedSearchParams.error ?? (resolvedSearchParams.repeat && !initialValues
+    ? "No encontramos equipos confirmados para repetir. Podés crear un partido desde cero." : undefined);
 
   return (
     <div className="space-y-4">

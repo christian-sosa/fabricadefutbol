@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ActivePublicGroup } from "@/components/groups/active-public-group";
+import { GroupPicker } from "@/components/groups/group-picker";
 
 import { OrganizationPublicNav } from "@/components/layout/organization-public-nav";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
@@ -30,7 +32,11 @@ export default async function UpcomingPage({
     resolvePublicOrganization(resolvedSearchParams.org),
     getViewerAdminOrganizations()
   ]);
-  const upcoming = await getUpcomingConfirmedMatches(selectedOrganization?.id ?? null);
+  if (!selectedOrganization) {
+    return <GroupPicker title="Próximos partidos" basePath="/upcoming" unavailable={resolvedSearchParams.org != null}
+      organizations={organizations} quickOrganizations={viewerAdminOrganizations} />;
+  }
+  const upcoming = await getUpcomingConfirmedMatches(selectedOrganization.id);
   const groupSwitcher = <OrganizationSwitcher
     basePath="/upcoming"
     currentOrganizationSlug={selectedOrganization?.slug}
@@ -42,6 +48,7 @@ export default async function UpcomingPage({
 
   return (
     <div className="space-y-4">
+      <ActivePublicGroup name={selectedOrganization.name} slug={selectedOrganization.slug} />
       <header className="space-y-3">
         <h1 className="text-2xl font-black text-slate-100 sm:text-3xl">Próximos partidos</h1>
         {selectedOrganization ? (

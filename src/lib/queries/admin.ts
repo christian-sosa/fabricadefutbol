@@ -1,3 +1,4 @@
+import { isMatchId } from "@/lib/match-history-navigation";
 import { calculateReferralFunnel } from "@/lib/analytics/referral-funnel";
 import { calculateGroupActivation } from "@/lib/analytics/group-activation";
 import { getCurrentMatchDateTimeIso } from "@/lib/match-datetime";
@@ -31,83 +32,94 @@ function isGuestSchemaMissing(error: { message: string } | null) {
   return /match_guests|team_option_guests/i.test(error.message);
 }
 
-export async function getAdminDashboardData(organizationId: string) {
-  const supabase = await createSupabaseServerClient();
-  const now = getCurrentMatchDateTimeIso();
-  // Cada acción necesita su propia fecha, aunque no aparezca entre los últimos
-  // partidos. PostgREST cuenta todas las filas filtradas antes de aplicar limit.
-  const firstMatch = (status: "draft" | "confirmed", ascending = true) =>
-    supabase.from("matches")
-      .select("id, scheduled_at, modality, status", { count: "exact" })
-      .eq("organization_id", organizationId)
-      .eq("status", status)
-      .order("scheduled_at", { ascending })
-      .order("id", { ascending })
-      .limit(1);
+type AdminClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
-  const [
-    drafts,
-    pending,
-    upcoming,
-    { count: finishedCount, error: finishedError },
-    { count: playersCount, error: playersError },
-    { data: latestMatches, error: latestMatchesError }
-  ] = await Promise.all([
-    firstMatch("draft", false),
-    firstMatch("confirmed").lte("scheduled_at", now),
-    firstMatch("confirmed").gt("scheduled_at", now),
-    supabase
-      .from("matches")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("status", "finished"),
-    supabase
-      .from("players")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("active", true),
-    supabase
-      .from("matches")
-      .select("id, scheduled_at, modality, status")
-      .eq("organization_id", organizationId)
-      .order("scheduled_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(4)
+async function getMatchPriorities(supabase: AdminClient, organizationId: string) {
+  const now = getCurrentMatchDateTimeIso();
+  const matches = () => supabase.from("matches")
+    .select("id, scheduled_at, modality, status", { count: "exact" })
+    .eq("organization_id", organizationId);
+  const [drafts, past, future, finished, repeat] = await Promise.all([
+    matches().eq("status", "draft").order("scheduled_at", { ascending: false }).order("id", { ascending: false }).limit(1),
+    matches().eq("status", "confirmed").lte("scheduled_at", now).order("scheduled_at").order("id").limit(1),
+    matches().eq("status", "confirmed").gt("scheduled_at", now).order("scheduled_at").order("id").limit(1),
+    supabase.from("matches").select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId).eq("status", "finished"),
+    supabase.from("matches").select("id, scheduled_at, modality, status")
+      .eq("organization_id", organizationId).in("status", ["confirmed", "finished"]).lte("scheduled_at", now)
+      .order("scheduled_at", { ascending: false }).order("id", { ascending: false }).limit(1)
   ]);
 
-  if (drafts.error) throw new Error(drafts.error.message);
-  if (pending.error) throw new Error(pending.error.message);
-  if (upcoming.error) throw new Error(upcoming.error.message);
-  if (finishedError) throw new Error(finishedError.message);
-  if (playersError) throw new Error(playersError.message);
-  if (latestMatchesError) throw new Error(latestMatchesError.message);
-
+  for (const { error } of [drafts, past, future, finished, repeat]) {
+    if (error) throw new Error(error.message);
+  }
   return {
-    draftMatch: drafts.data[0] ?? null,
-    pendingResult: pending.data[0] ?? null,
-    nextMatch: upcoming.data[0] ?? null,
     draftsCount: drafts.count ?? 0,
-    pendingResultsCount: pending.count ?? 0,
-    confirmedCount: (pending.count ?? 0) + (upcoming.count ?? 0),
-    finishedCount: finishedCount ?? 0,
-    playersCount: playersCount ?? 0,
-    latestMatches: latestMatches ?? []
+    pendingResultsCount: past.count ?? 0,
+    confirmedCount: (past.count ?? 0) + (future.count ?? 0),
+    finishedCount: finished.count ?? 0,
+    draftMatch: drafts.data?.[0] ?? null,
+    pendingResult: past.data?.[0] ?? null,
+    nextMatch: future.data?.[0] ?? null,
+    repeatMatch: repeat.data?.[0] ?? null
   };
+}
+
+export async function getAdminDashboardData(organizationId: string) {
+  const supabase = await createSupabaseServerClient();
+  const [priorities, players, recent] = await Promise.all([
+    getMatchPriorities(supabase, organizationId),
+    supabase.from("players").select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId).eq("active", true),
+    supabase.from("matches").select("id, scheduled_at, modality, status")
+      .eq("organization_id", organizationId)
+      .order("scheduled_at", { ascending: false }).order("id", { ascending: false }).limit(4)
+  ]);
+  if (players.error) throw new Error(players.error.message);
+  if (recent.error) throw new Error(recent.error.message);
+  return { ...priorities, playersCount: players.count ?? 0, latestMatches: recent.data ?? [] };
+}
+
+function adminMatchRows(supabase: AdminClient, organizationId: string) {
+  return supabase.from("matches")
+    .select("id, scheduled_at, modality, status, location", { count: "exact" })
+    .eq("organization_id", organizationId)
+    .order("scheduled_at", { ascending: false })
+    .order("id", { ascending: false });
 }
 
 export async function getAdminMatches(organizationId: string) {
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await readAllRows((from, to) => supabase
-    .from("matches")
-    .select("id, scheduled_at, modality, status, location", { count: "exact" })
-    .eq("organization_id", organizationId)
-    .order("scheduled_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(from, to));
-
+  const { data, error } = await readAllRows((from, to) => adminMatchRows(supabase, organizationId).range(from, to));
   if (error) throw new Error(error.message);
-
   return data ?? [];
+}
+
+export async function getAdminMatchesPage(organizationId: string, page: number, savedMatch?: string) {
+  const supabase = await createSupabaseServerClient();
+  const size = 20;
+  const readPage = (number: number) => adminMatchRows(supabase, organizationId).range((number - 1) * size, number * size - 1);
+  const [priorities, result, saved] = await Promise.all([
+    getMatchPriorities(supabase, organizationId),
+    readPage(page),
+    savedMatch && isMatchId(savedMatch)
+      ? supabase.from("matches").select("id").eq("organization_id", organizationId)
+        .eq("id", savedMatch).eq("status", "finished").maybeSingle()
+      : null
+  ]);
+  if (saved?.error) throw new Error(saved.error.message);
+  const reset = page > 1 && (result.error?.code === "PGRST103" || (!result.error && !result.data.length));
+  const rows = reset ? await readPage(1) : result;
+  if (rows.error) throw new Error(rows.error.message);
+  const total = rows.count ?? 0;
+  return {
+    ...priorities,
+    cancelledCount: Math.max(0, total - priorities.draftsCount - priorities.confirmedCount - priorities.finishedCount),
+    matches: rows.data,
+    page: reset ? 1 : page,
+    pages: Math.ceil(total / size),
+    savedId: saved?.data?.id ?? null
+  };
 }
 
 export async function getOrganizationAdminData(organizationId: string) {
@@ -164,6 +176,7 @@ export async function getOrganizationAdminData(organizationId: string) {
     id: row.id,
     email: row.email,
     inviteToken: row.invite_token,
+    expiresAt: row.expires_at ?? null,
     status: row.status,
     createdAt: row.created_at
   }));

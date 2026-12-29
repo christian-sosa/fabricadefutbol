@@ -1,5 +1,6 @@
 import { PublicGroupGrowthCta } from "@/components/groups/public-group-growth-cta";
 import { GroupSeasonHeader } from "@/components/groups/group-season-header";
+import { GroupPicker } from "@/components/groups/group-picker";
 import { MatchHistoryToolbar } from "@/components/matches/match-history-toolbar";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
 import { MatchesHistoryQueryTable } from "@/components/matches/matches-history-query-table";
@@ -35,14 +36,18 @@ export default async function MatchesPage({
     resolvePublicOrganization(resolvedSearchParams.org),
     getViewerAdminOrganizations()
   ]);
+  if (!selectedOrganization) {
+    return <GroupPicker title="Historial de partidos" basePath={showCalendar ? "/matches?view=calendar" : "/matches"}
+      unavailable={resolvedSearchParams.org != null} organizations={organizations} quickOrganizations={viewerAdminOrganizations} />;
+  }
   const [initialMatchesData, calendarData, seasons] = await Promise.all([
-    showCalendar && selectedOrganization ? Promise.resolve(undefined) : getMatchHistoryCardsPage(selectedOrganization?.id ?? null, {
+    showCalendar ? Promise.resolve(undefined) : getMatchHistoryCardsPage(selectedOrganization.id, {
       page: selectedPage,
       pageSize: 10,
       season: selectedSeason
     }),
-    showCalendar && selectedOrganization ? getMatchCalendarActivity(selectedOrganization.id, selectedSeason) : Promise.resolve(null),
-    getOrganizationSeasons(selectedOrganization?.id ?? null)
+    showCalendar ? getMatchCalendarActivity(selectedOrganization.id, selectedSeason) : Promise.resolve(null),
+    getOrganizationSeasons(selectedOrganization.id)
   ]);
 
   return (

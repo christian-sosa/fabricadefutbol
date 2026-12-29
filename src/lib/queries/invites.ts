@@ -1,4 +1,5 @@
 import { readAllRows } from "@/lib/queries/read-all-rows";
+import { normalizeEmail } from "@/lib/org";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 // Helpers defensivos para leer invitaciones pendientes filtrando por `expires_at`
@@ -28,6 +29,27 @@ type InviteBase = {
 
 export type PendingInviteRow = InviteBase;
 
+/** Only the invitation being replaced needs to leave the pending uniqueness index. */
+export async function getInvitationAvailability(
+  supabase: SupabaseClient,
+  organizationId: string,
+  normalizedEmail: string
+) {
+  const now = Date.now();
+  const { data, error } = await readAllRows((from, to) => supabase.from("organization_invites")
+    .select("id, email, expires_at", { count: "exact" })
+    .eq("organization_id", organizationId).eq("status", "pending").order("id").range(from, to));
+  if (error) throw new Error("No se pudieron verificar las invitaciones pendientes.");
+  const current = data.filter((row) => isCurrent(row.expires_at, now));
+  const sameEmail = (row: { email: string }) => normalizeEmail(row.email) === normalizedEmail;
+  return {
+    count: current.length,
+    alreadyInvited: current.some(sameEmail),
+    expired: data.find((row) => sameEmail(row) && !isCurrent(row.expires_at, now)),
+    checkedAt: new Date(now).toISOString()
+  };
+}
+
 export async function fetchPendingInvitesForOrganization(
   supabase: SupabaseClient,
   organizationId: string
@@ -45,7 +67,8 @@ export async function fetchPendingInvitesForOrganization(
 
     if (!error) {
       expiresAtColumnSupported = true;
-      return filterNotExpired((data ?? []) as PendingInviteRow[]);
+      const now = Date.now();
+      return (data ?? []).filter((row) => isCurrent(row.expires_at, now));
     }
 
     if (isMissingColumnError(error.message)) {
@@ -81,13 +104,7 @@ export async function countPendingInvitesByOrganization(
     if (!error) {
       expiresAtColumnSupported = true;
       const now = Date.now();
-      return (data ?? []).filter((row) => {
-        const expiresAt = (row as { expires_at?: string | null }).expires_at;
-        if (!expiresAt) return true;
-        const ts = Date.parse(expiresAt);
-        if (!Number.isFinite(ts)) return true;
-        return ts > now;
-      }) as Array<{ organization_id: string }>;
+      return data.filter((row) => isCurrent(row.expires_at, now));
     }
 
     if (isMissingColumnError(error.message)) {
@@ -106,12 +123,8 @@ export async function countPendingInvitesByOrganization(
   return (legacyData ?? []) as Array<{ organization_id: string }>;
 }
 
-function filterNotExpired(rows: PendingInviteRow[]): PendingInviteRow[] {
-  const now = Date.now();
-  return rows.filter((row) => {
-    if (!row.expires_at) return true;
-    const ts = Date.parse(row.expires_at);
-    if (!Number.isFinite(ts)) return true;
-    return ts > now;
-  });
+function isCurrent(expiresAt: string | null | undefined, now: number) {
+  if (!expiresAt) return true;
+  const ts = Date.parse(expiresAt);
+  return !Number.isFinite(ts) || ts > now;
 }

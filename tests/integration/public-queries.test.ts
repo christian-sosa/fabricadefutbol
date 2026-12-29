@@ -144,7 +144,17 @@ describe("resolvePublicOrganization", () => {
     expect(result.selectedOrganization?.slug).toBe("liga-a");
   });
 
-  it("cae en un default contextual seguro si no hay seleccion previa", async () => {
+  it("pide elegir entre varios grupos si falta una selección válida", async () => {
+    createSupabasePublicClientMock.mockReturnValue(createFakeSupabase({ organizations: buildOrganizations() }).client);
+    cookiesMock.mockResolvedValue({ get: () => undefined });
+    const initial = await resolvePublicOrganization();
+    expect(initial.organizations).toHaveLength(2);
+    expect(initial.selectedOrganization).toBeNull();
+    cookiesMock.mockResolvedValue({ get: () => ({ value: "ya-no-existe" }) });
+    expect((await resolvePublicOrganization()).selectedOrganization).toBeNull();
+  });
+
+  it("entra al único grupo listado si no hay selección previa", async () => {
     const fake = createFakeSupabase({
       organizations: [{ id: "org-1", name: "Liga A", slug: "liga-a", is_public: true, is_listed: true, created_at: "2026-04-01T00:00:00.000Z" }]
     });
@@ -157,7 +167,7 @@ describe("resolvePublicOrganization", () => {
       }
     });
 
-    const result = await resolvePublicOrganization(undefined, { defaultContext: "home" });
+    const result = await resolvePublicOrganization(undefined);
 
     expect(result.selectedOrganization?.slug).toBe("liga-a");
   });

@@ -4,35 +4,47 @@ import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { analyzePlayerNameList, MAX_PLAYER_LIST_SIZE, newPlayerNames } from "@/lib/domain/player-name-list";
+import { analyzePlayerNameList, MAX_PLAYER_LIST_SIZE } from "@/lib/domain/player-name-list";
 import type { MatchModality } from "@/types/domain";
+import { previewRosterImport, type RosterEntry } from "./roster-import";
 import { bulkCreatePlayersAction } from "./actions";
 
-function previewList(input: string, existingNames: string[]) {
+function previewList(input: string, players: RosterEntry[], canArchive: boolean) {
   if (!input.trim()) return { message: "", invalid: false };
   try {
     const { names, repeated } = analyzePlayerNameList(input);
-    const added = newPlayerNames(names, existingNames).length;
-    if (!added) return { message: "Todos esos jugadores ya están en el grupo. Agregá un nombre nuevo.", invalid: true };
+    const { activeCount, newNames, retiredNames } = previewRosterImport(names, players);
+    const added = newNames.length;
+    let notice;
+    if (retiredNames.length) {
+      const who = retiredNames.join(", ") + (retiredNames.length === 1 ? " está" : " están") + " fuera del plantel.";
+      notice = canArchive
+        ? who + (added ? " Primero guardá los nuevos. Después recuperá las fichas desde Archivados." : " Podés recuperar las fichas desde Archivados.")
+        : who + " Se conserva el historial y no se volverán a cargar esas fichas.";
+    }
+    if (!added) return { message: "Todos esos jugadores ya están en el grupo. Agregá un nombre nuevo.", invalid: true, notice };
     const registered = names.length - added;
     const counts = [added === 1 ? "1 jugador nuevo" : `${added} jugadores nuevos`];
     if (repeated) counts.push(repeated === 1 ? "1 repetido" : `${repeated} repetidos`);
     if (registered) counts.push(registered === 1 ? "1 ya registrado" : `${registered} ya registrados`);
-    return { message: counts.join(" · "), invalid: false };
+    const total = activeCount + added;
+    counts.push(total === 1 ? "1 activo al guardar" : total + " activos al guardar");
+    return { message: counts.join(" · "), invalid: false, notice };
   } catch (error) {
     return { message: error instanceof Error ? error.message : "Revisá los nombres de la lista.", invalid: true };
   }
 }
 
-export function BulkCreatePlayersForm({ organizationId, existingNames, modality }: {
+export function BulkCreatePlayersForm({ organizationId, players, canArchive, modality }: {
   organizationId: string;
-  existingNames: string[];
+  players: RosterEntry[];
+  canArchive: boolean;
   modality?: MatchModality;
 }) {
   const [state, action, pending] = useActionState(bulkCreatePlayersAction, { error: null });
   const [names, setNames] = useState("");
   const [edited, setEdited] = useState(false);
-  const preview = previewList(names, existingNames);
+  const preview = previewList(names, players, canArchive);
   const error = !edited && !pending ? state.error : null;
 
   return (
@@ -57,6 +69,7 @@ export function BulkCreatePlayersForm({ organizationId, existingNames, modality 
         className={`text-sm font-semibold ${preview.invalid ? "text-amber-200" : "text-emerald-300"}`}>
         {preview.message}
       </p>
+      {preview.notice ? <p className="text-sm text-amber-200">{preview.notice}</p> : null}
       <p className="text-sm text-slate-300" id="player-names-help">
         Se omiten los repetidos y los que ya están en el grupo. El cupo estándar es de 30 jugadores activos.
       </p>

@@ -106,6 +106,27 @@ describe("TeamOptionCard", () => {
     expect(screen.getByText("Sin ventaja clara")).toBeInTheDocument();
   });
 
+  it("omite el balance original cuando ya se guardó una convocatoria para la opción confirmada", () => {
+    render(
+      <TeamOptionCard
+        isConfirmed
+        hasSavedLineup
+        optionId="updated"
+        optionNumber={1}
+        ratingDiff={0}
+        ratingSumA={1000}
+        ratingSumB={1000}
+        teamA={[{ id: "1", full_name: "Leo", current_rating: 1050, skill_level: 2 }]}
+        teamB={[{ id: "2", full_name: "Nico", current_rating: 980, skill_level: 4 }]}
+      />
+    );
+    expect(screen.queryByText("Parejo perfecto")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sin ventaja clara")).not.toBeInTheDocument();
+    expect(screen.getByText("Leo")).toBeVisible();
+    expect(screen.getByText("Nico")).toBeVisible();
+    expect(screen.getByText("Nivel 2 - Figura")).toBeVisible();
+  });
+
   it("ordena cada equipo por nivel y muestra la tendencia sin puntajes internos", () => {
     render(
       <TeamOptionCard

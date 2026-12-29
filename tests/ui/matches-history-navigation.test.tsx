@@ -50,6 +50,7 @@ describe("history navigation", () => {
     mountHistory(1, data);
     expect(screen.getByRole("group", { name: "Verdes 1, Azules 0" })).toBeInTheDocument();
     expect(screen.getAllByTitle("01/01/2026 00:30")[0]).toHaveTextContent("1 ene 2026, 00:30");
+    expect(screen.queryByText(/se cuentan los cancelados/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Siguiente" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Anterior" })).not.toBeInTheDocument();
   });
@@ -57,6 +58,14 @@ describe("history navigation", () => {
   it("keeps default team names for older cached rows", () => {
     mountHistory();
     expect(screen.getByRole("group", { name: "Negro 1, Blanco 0" })).toBeInTheDocument();
+  });
+
+  it("explains the history count when cancelled matches are included", () => {
+    const data = pageData(1);
+    data.matches.push({ ...data.matches[0], id: "cancelled", status: "cancelled", scoreA: null, scoreB: null, winnerTeam: null });
+    data.pagination = { ...data.pagination, totalCount: 2, totalPages: 1, hasNextPage: false };
+    mountHistory(1, data);
+    expect(screen.getByText("2 partidos · se cuentan los cancelados")).toBeVisible();
   });
 
   it("retries the requested page after failure, without showing page one as its result or skipping to page three", async () => {

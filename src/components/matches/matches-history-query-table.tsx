@@ -68,6 +68,7 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
           season={season}
           seasons={seasons}
           matchCount={pagination?.totalCount}
+          includesCancelled={(pagination?.totalCount ?? 0) > matches.length || matches.some((match) => match.status === "cancelled")}
         />
       ) : null}
       <Card className="overflow-hidden p-0">

@@ -30,8 +30,8 @@ type MatchResultEditorQueryProps = {
   expectedVersion: number;
   defaultAbsencePenaltyParticipantIds?: string[];
   defaultHandicapTeam?: TeamSide | null;
-  defaultScoreA: number;
-  defaultScoreB: number;
+  defaultScoreA: number | null;
+  defaultScoreB: number | null;
   defaultMvpParticipantId?: string | null;
   defaultNotes?: string | null;
   enableScorers?: boolean;

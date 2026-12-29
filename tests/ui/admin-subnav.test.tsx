@@ -63,6 +63,13 @@ describe("AdminSubnav", () => {
     expect(screen.getByRole("link", { name: "Admins" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("vuelve al resumen con la modalidad elegida al cargar el plantel", () => {
+    navigationState.pathname = "/admin/players";
+    navigationState.searchParams = new URLSearchParams({ org: "grupo-a", modality: "5v5" });
+    render(<AdminSubnav />);
+    expect(screen.getByRole("link", { name: "Resumen" })).toHaveAttribute("href", "/admin?modality=5v5&org=grupo-a");
+  });
+
   it("mantiene Partidos activo cuando se crea un partido nuevo", () => {
     navigationState.pathname = "/admin/matches/new";
     navigationState.searchParams = new URLSearchParams({ org: "grupo-a" });

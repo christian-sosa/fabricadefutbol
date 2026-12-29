@@ -21,6 +21,12 @@ function metric(label: string) {
 }
 
 describe("MatchActivityCalendar", () => {
+  it("distingue resultados con fecha futura de una temporada sin resultados", () => {
+    mountCalendar({ today: "2025-12-31", seasonStartsAt: "2026-01-01" });
+    expect(screen.getByText("La temporada todavía no empezó")).toBeVisible();
+    expect(screen.getByText(/4 resultados con fecha futura/)).toBeVisible();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
   it("navega meses dentro del período y permite saltar directamente a un mes", async () => {
     const user = userEvent.setup();
     mountCalendar();

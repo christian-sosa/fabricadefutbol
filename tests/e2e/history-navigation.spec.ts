@@ -76,7 +76,7 @@ test("historial recupera conexión, reintenta la página correcta y conserva nav
   await groupPicker.click();
   const groupSearch = page.getByRole("searchbox", { name: "Buscar grupo por nombre" });
   await groupSearch.fill("grupo-inexistente-para-prueba-de-hidratacion");
-  await expect(page.getByText("No encontramos grupos con ese termino.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No encontramos grupos con ese término.", { exact: true })).toBeVisible();
   await groupSearch.clear();
   await groupPicker.click();
 

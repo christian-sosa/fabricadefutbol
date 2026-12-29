@@ -7,8 +7,9 @@ beforeEach(() => {fetcher.mockReset(); vi.stubGlobal("fetch", fetcher);});
 afterEach(() => { vi.unstubAllGlobals(); });
 describe("public and result HTTP client behavior", () => {
   it("keeps organization, season and pagination scopes in requests", async () => {
-    fetcher.mockResolvedValueOnce(Response.json({standings: [{playerId: "player-1"}]}));
-    expect(await fetchOrganizationStandings("group-1", "season + historic")).toEqual([{playerId: "player-1"}]);
+    const ranking = { organizationId: "group-1", standings: [{ playerId: "player-1" }], matchCount: 12 };
+    fetcher.mockResolvedValueOnce(Response.json(ranking));
+    expect(await fetchOrganizationStandings("group-1", "season + historic")).toEqual(ranking);
     expect(fetcher.mock.calls[0][0]).toBe("/api/organizations/group-1/standings?season=season+%2B+historic");
     const response = {matches: [], pagination: {page: 2}};
     fetcher.mockResolvedValueOnce(Response.json(response));

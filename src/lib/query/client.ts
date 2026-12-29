@@ -33,8 +33,7 @@ export async function fetchOrganizationStandings(organizationId: string, season 
     throw new Error(await parseApiError(response));
   }
 
-  const data = (await response.json()) as OrganizationStandingsResponse;
-  return data.standings;
+  return (await response.json()) as OrganizationStandingsResponse;
 }
 
 export async function fetchOrganizationMatches(params: { organizationId: string; page: number; pageSize: number; season?: string }, signal?: AbortSignal) {

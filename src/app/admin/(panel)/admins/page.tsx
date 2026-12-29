@@ -10,16 +10,18 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { ConfirmSubmitButton } from "@/components/ui/confirm-submit-button";
 import { Input } from "@/components/ui/input";
+import { FormSubmitButton } from "@/components/ui/form-submit-button";
 import { getOrganizationWriteAccess, requireAdminOrganization } from "@/lib/auth/admin";
 import { buildAbsolutePublicUrl } from "@/lib/public-url";
 import { getOrganizationAdminData } from "@/lib/queries/admin";
+import { AdminInviteLink } from "./invite-link";
 
 function AdminsFeedback({ error }: { error?: string }) {
   if (!error) return null;
 
   return (
     <Card>
-      <p className="text-sm font-semibold text-danger">{error}</p>
+      <p className="text-sm font-semibold text-danger" role="alert">{error}</p>
     </Card>
   );
 }
@@ -44,17 +46,18 @@ export default async function AdminOrganizationAdminsPage({
       <AdminCurrentGroupCard admin={admin} organization={selectedOrganization} />
 
       <Card>
-        <CardTitle>Equipo administrador (maximo 4)</CardTitle>
+        <CardTitle>Equipo administrador (máximo 4)</CardTitle>
         <CardDescription>
-          Invita por email y comparte el link. La persona se registra, abre el link y queda como admin.
+          Ingresá el email de la persona que querés sumar. Después copiá el enlace y compartilo con ella.
         </CardDescription>
 
-        <form action={inviteOrganizationAdminAction} className="mt-4 flex flex-col gap-3 md:flex-row">
+        <form action={inviteOrganizationAdminAction} className="mt-4 flex flex-col gap-3 md:flex-row md:items-end">
           <input name="organizationId" type="hidden" value={selectedOrganization.id} />
-          <Input name="email" placeholder="email@dominio.com" required type="email" />
-          <Button disabled={!canWriteSelectedOrganization} type="submit" variant="secondary">
-            Invitar admin
-          </Button>
+          <label className="grid flex-1 gap-1 text-sm font-semibold">
+            Email del nuevo administrador
+            <Input name="email" placeholder="email@dominio.com" required type="email" />
+          </label>
+          <FormSubmitButton disabled={!canWriteSelectedOrganization} pendingLabel="Generando…">Generar invitación</FormSubmitButton>
         </form>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -66,8 +69,8 @@ export default async function AdminOrganizationAdminsPage({
                   className="flex items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm"
                   key={member.id}
                 >
-                  <div>
-                    <p className="font-semibold text-slate-100">{member.email ?? member.displayName}</p>
+                  <div className="min-w-0">
+                    <p className="break-all font-semibold text-slate-100">{member.email ?? member.displayName}</p>
                     <p className="text-xs text-slate-400">
                       Desde {new Date(member.createdAt).toLocaleDateString("es-AR")}
                     </p>
@@ -81,10 +84,10 @@ export default async function AdminOrganizationAdminsPage({
                       <input name="organizationId" type="hidden" value={selectedOrganization.id} />
                       <input name="adminId" type="hidden" value={member.id} />
                       <ConfirmSubmitButton
-                        className="h-7 min-w-7 px-2 text-xs"
-                        confirmMessage={`Estas seguro de quitar a ${member.email ?? member.displayName} como admin de ${selectedOrganization.name}?`}
+                        className="min-h-11 px-2 text-xs"
+                        confirmMessage={`¿Quitar a ${member.email ?? member.displayName} como admin de ${selectedOrganization.name}?`}
                         disabled={!canWriteSelectedOrganization}
-                        label="X"
+                        label="Quitar"
                         variant="ghost"
                       />
                     </form>
@@ -103,13 +106,9 @@ export default async function AdminOrganizationAdminsPage({
 
                   return (
                     <div className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm" key={invite.id}>
-                      <p className="font-semibold text-slate-100">{invite.email}</p>
-                      <p className="text-xs text-slate-400">
-                        Enviada {new Date(invite.createdAt).toLocaleDateString("es-AR")}
-                      </p>
-                      <p className="mt-2 text-xs text-slate-400">
-                        Enviale este link a {invite.email}. La persona debe registrarse o iniciar sesion con ese email,
-                        abrir el link y aceptar la invitacion.
+                      <p className="break-all font-semibold text-slate-100">{invite.email}</p>
+                      <p className="mt-2 break-words text-xs text-slate-400">
+                        Enviale este link a {invite.email}. Para aceptar, debe ingresar con ese mismo email.
                       </p>
                       <Link
                         className="mt-1 block break-all text-xs font-semibold text-emerald-300 hover:underline"
@@ -119,11 +118,12 @@ export default async function AdminOrganizationAdminsPage({
                       >
                         {inviteUrl}
                       </Link>
+                      <AdminInviteLink url={inviteUrl} expiresAt={invite.expiresAt} />
                       <form action={revokeOrganizationInviteAction} className="mt-2">
                         <input name="organizationId" type="hidden" value={selectedOrganization.id} />
                         <input name="inviteId" type="hidden" value={invite.id} />
                         <Button disabled={!canWriteSelectedOrganization} type="submit" variant="ghost">
-                          Cancelar invitacion
+                          Cancelar invitación
                         </Button>
                       </form>
                     </div>

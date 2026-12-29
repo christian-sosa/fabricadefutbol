@@ -46,7 +46,7 @@ type OrganizationEntry = {
 type OrganizationSeasonEntry = Awaited<ReturnType<typeof getOrganizationSeasons>>[number];
 
 function findOrganizationByKey(organizations: OrganizationEntry[], organizationKey?: string | null) {
-  if (!organizationKey) return null;
+  if (typeof organizationKey !== "string" || !organizationKey) return null;
   const normalizedKey = organizationKey.trim().toLowerCase();
   if (!normalizedKey) return null;
 
@@ -131,11 +131,30 @@ function AdminOnboardingCard({
   organizationSlug: string;
   modality?: string;
 }) {
-  if (dashboardData.finishedCount > 0) return <Card className="border-emerald-400/20 bg-emerald-500/10">
-    <CardTitle>Prepará la próxima fecha</CardTitle>
-    <CardDescription className="mt-2">Ya cerraste el primer partido. Repetí la convocatoria con una nueva fecha semanal, revisá quiénes juegan y compartí los nuevos equipos por WhatsApp.</CardDescription>
-    {canWrite ? <TrackedLink className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground" eventName={GROWTH_EVENTS.ctaClicked} eventProperties={{ cta: "Repetir último partido", source: "admin_onboarding" }} href={withOrgQuery("/admin/matches/new?repeat=last", organizationSlug)}>Repetir último partido</TrackedLink> : null}
-  </Card>;
+  if (dashboardData.finishedCount > 0) {
+    const { pendingResult, nextMatch: nextConfirmed, draftMatch, repeatMatch } = dashboardData;
+    const action = pendingResult
+      ? { title: "Cerrá el partido pendiente", cta: "Cargar resultado", path: `/admin/matches/${pendingResult.id}/result` }
+      : nextConfirmed
+        ? { title: "Ya están los equipos para la próxima fecha", cta: "Ver y compartir equipos", path: `/admin/matches/${nextConfirmed.id}` }
+        : draftMatch
+          ? { title: "Tu borrador está listo", cta: "Retomar borrador", path: `/admin/matches/${draftMatch.id}` }
+          : repeatMatch
+            ? { title: "Prepará la próxima fecha", cta: "Repetir último partido", path: `/admin/matches/new?repeat=${repeatMatch.id}` }
+            : null;
+    if (!canWrite || !action) return null;
+    return (
+      <Card className="border-emerald-400/20 bg-emerald-500/10">
+        <CardTitle>{action.title}</CardTitle>
+        <TrackedLink
+          className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground"
+          eventName={GROWTH_EVENTS.ctaClicked}
+          eventProperties={{ cta: action.cta, source: "admin_onboarding" }}
+          href={withOrgQuery(action.path, organizationSlug)}
+        >{action.cta}</TrackedLink>
+      </Card>
+    );
+  }
 
   const initialModality = MATCH_MODALITIES.find((value) => value === modality) ?? "6v6";
   return (
@@ -166,16 +185,19 @@ export default async function AdminDashboardPage({
     getAdminOrganizationCreationAccess(admin),
     getArchivedAdminOrganizations(admin)
   ]);
-  if (!showGroupsDirectory && !resolvedSearchParams.org && organizations.length === 1 && !archivedOrganizations.length) {
+  if (!showGroupsDirectory && resolvedSearchParams.org == null && organizations.length === 1 && !archivedOrganizations.length) {
     redirect(withOrgQuery("/admin", organizations[0].slug));
   }
-  const selectedOrganization = resolvedSearchParams.org
+  const selectedOrganization = resolvedSearchParams.org != null
     ? findOrganizationByKey(organizations, resolvedSearchParams.org)
     : !showGroupsDirectory && organizations.length === 1 ? organizations[0] : null;
   if (showGroupsDirectory || !selectedOrganization) {
     const newOrganizationId = randomUUID();
     return <div className="space-y-4">
-      <AdminFeedback error={resolvedSearchParams.error} success={resolvedSearchParams.success} />
+      <AdminFeedback
+        error={resolvedSearchParams.error ?? (resolvedSearchParams.org != null && !selectedOrganization ? "El grupo no está disponible. Elegí otro grupo para continuar." : undefined)}
+        success={resolvedSearchParams.success}
+      />
       <Card className="rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -197,8 +219,10 @@ export default async function AdminDashboardPage({
     </div>;
   }
 
-  const dashboardData = await getAdminDashboardData(selectedOrganization.id);
-  const organizationWriteAccess = await getOrganizationWriteAccess(admin, selectedOrganization.id);
+  const [dashboardData, organizationWriteAccess] = await Promise.all([
+    getAdminDashboardData(selectedOrganization.id),
+    getOrganizationWriteAccess(admin, selectedOrganization.id)
+  ]);
   const canWriteSelectedOrganization = organizationWriteAccess?.canWrite ?? false;
   const supabase = await createSupabaseServerClient();
   const { error: seasonError } = await supabase.rpc("ensure_group_current_season", { p_organization_id: selectedOrganization.id });

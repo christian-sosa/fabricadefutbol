@@ -1,3 +1,4 @@
+import { ActivePublicGroup } from "@/components/groups/active-public-group";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,6 +22,7 @@ import { formatRendimiento } from "@/lib/utils";
 import { FormationPitch } from "@/components/matches/formation-pitch";
 import { readMatchFormation, supportsMatchFormation, toFormationPlayers } from "@/lib/domain/match-formation";
 import { buildPublicMetadata } from "@/lib/seo";
+import { MatchAdminLink } from "./match-admin-link";
 
 export async function generateMetadata({
   params,
@@ -56,10 +58,11 @@ export default async function MatchDetailPage({
   const details = await getMatchDetails(id, resolvedSearchParams.org);
   if (!details) notFound();
   // The public match and share link stay usable if the optional admin lookup fails.
-  const managedGroup = details.match.status === "confirmed" && supportsMatchFormation(details.match.modality)
+  const managedGroup = details.match.status === "confirmed"
     ? (await getViewerAdminOrganizations().catch(() => [])).find(group => group.id === details.match.organization_id)
     : undefined;
-  const publicMatchPath = withOrgQuery(`/matches/${id}`, resolvedSearchParams.org);
+  const groupKey = details.organization?.slug ?? resolvedSearchParams.org ?? details.match.organization_id;
+  const publicMatchPath = withOrgQuery(`/matches/${id}`, groupKey);
   const publicMatchUrl = buildAbsolutePublicUrl(withShareTracking(publicMatchPath, "match"));
   const teamLabels = resolveMatchTeamLabels(details.match);
   const showCurrentRendimiento = details.match.status !== "finished" && !details.result;
@@ -80,15 +83,16 @@ export default async function MatchDetailPage({
 
   return (
     <div className="space-y-4">
+      {groupKey ? <ActivePublicGroup name={details.organization?.name} slug={groupKey} /> : null}
       <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline" href={buildMatchHistoryHref({
-        organizationSlug: resolvedSearchParams.org,
+        organizationSlug: groupKey,
         season: resolvedSearchParams.season,
         page: parseMatchHistoryPage(resolvedSearchParams.page),
         view: resolvedSearchParams.view
       })}>
         {resolvedSearchParams.view === "calendar" ? "Volver al calendario" : "Volver al historial"}
       </Link>
-      {resolvedSearchParams.org ? <OrganizationPublicNav className="lg:hidden" currentPath="/matches" organizationKey={resolvedSearchParams.org} season={parseMatchHistorySeason(resolvedSearchParams.season)} /> : null}
+      {groupKey ? <OrganizationPublicNav className="lg:hidden" currentPath="/matches" organizationKey={groupKey} season={parseMatchHistorySeason(resolvedSearchParams.season)} /> : null}
       <Card>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -100,8 +104,9 @@ export default async function MatchDetailPage({
             {details.match.location ? <p className="mt-1 text-sm text-slate-400">{details.match.location}</p> : null}
           </div>
           {details.match.status === "confirmed" ? (
-            <div className="flex flex-wrap gap-2">
-              {managedGroup && (
+            <div className="flex min-w-0 flex-wrap gap-2">
+              {managedGroup ? <MatchAdminLink matchId={id} organizationKey={managedGroup.slug} /> : null}
+              {managedGroup && supportsMatchFormation(details.match.modality) && (
                 <Link
                   className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-slate-600 px-3 text-sm font-semibold text-slate-100 hover:border-emerald-400 sm:w-auto"
                   href={`${withOrgQuery(`/admin/matches/${id}`, managedGroup.slug)}#formaciones`}
@@ -113,6 +118,8 @@ export default async function MatchDetailPage({
               <WhatsAppShareButton
                 className="w-full sm:w-auto"
                 matchUrl={publicMatchUrl}
+                scheduledAt={details.match.scheduled_at}
+                location={details.match.location}
                 teamAName={teamLabels.teamA}
                 teamBName={teamLabels.teamB}
                 substitutes={[...substitutes, ...formationExtras].map((player) => ({ name: player.full_name, team: player.team }))}

@@ -167,9 +167,12 @@ for (const scenario of [
     await submitMatchAction(page.getByRole("button", { name: "Confirmar esta opción", exact: true }).first(), "confirmar");
     await expect(page).toHaveURL((url) => url.pathname === `/matches/${matchId}` && url.searchParams.get("org") === ORG_SLUG);
     await expect(page.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..").getByRole("listitem")).toHaveCount(scenario.size * 2);
+    await expect(page.getByRole("link", { name: "Cambiar convocados", exact: true }))
+      .toHaveAttribute("href", `/admin/matches/${matchId}/lineup?org=${ORG_SLUG}`);
     const editFormation = page.getByRole("link", { name: "Armar formación", exact: true });
     await expect(editFormation).toHaveAttribute("href", `/admin/matches/${matchId}?org=${ORG_SLUG}#formaciones`);
     await editFormation.click();
+    await expect(page).toHaveURL((url) => url.pathname === `/admin/matches/${matchId}` && url.searchParams.get("org") === ORG_SLUG);
     await expect(page.getByRole("heading", { name: "Formaciones en cancha", exact: true })).toBeVisible();
     const automaticallyFilled = scenario.size >= 9;
     if (automaticallyFilled) await expect(page.getByRole("button", { name: "Guardar formaciones", exact: true })).toBeEnabled();
@@ -241,6 +244,7 @@ for (const scenario of [
       const publicTeams = publicPage.getByRole("heading", { name: "Equipos confirmados", exact: true }).locator("..");
       await expect(publicTeams.getByRole("group", { name: /^Cancha de / })).toHaveCount(2);
       await expect(publicTeams.getByRole("list")).toHaveCount(0);
+      await expect(publicPage.getByRole("link", { name: /^(Cambiar convocados|Armar formación|Editar formación)$/ })).toHaveCount(0);
       await expect(publicTeams.getByRole("img")).toHaveCount(scenario.size * 2);
       await expect(publicTeams.getByText(/Nivel \d|Viene bien|Viene mal/)).toHaveCount(0);
       await expect(publicTeams.locator("svg text, svg tspan")).toHaveCount(0);
@@ -283,7 +287,15 @@ for (const scenario of [
 
     expect(await currentPoints(page)).toEqual(pointsBefore);
     // Only delete the unplayed match created by this case; leave the shared roster and historical fixtures intact.
-    await page.getByRole("button", { name: "Borrar partido", exact: true }).click();
+    const [confirmation] = await Promise.all([
+      page.waitForEvent("dialog", { timeout: 10_000 }).then(async (dialog) => {
+        const message = dialog.message();
+        await dialog.accept();
+        return message;
+      }),
+      page.getByRole("button", { name: "Borrar partido", exact: true }).click()
+    ]);
+    expect(confirmation).toContain("El enlace compartido dejará de funcionar");
     await expect(page).toHaveURL((url) => url.pathname === "/admin" && url.searchParams.get("org") === ORG_SLUG);
   });
 }

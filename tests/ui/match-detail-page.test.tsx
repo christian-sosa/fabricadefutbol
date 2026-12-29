@@ -32,7 +32,7 @@ import { MATCH_MODALITIES, TEAM_SIZE_BY_MODALITY } from "@/lib/constants";
 describe("MatchDetailPage", () => {
   it("muestra suplentes convocados en una sección separada con su equipo opcional", async () => {
     getMatchDetailsMock.mockResolvedValueOnce({
-      match: { id: "match-bench", modality: "9v9", scheduled_at: "2026-09-25T20:00:00Z", status: "confirmed", team_a_label: "Rojo", team_b_label: "Azul" },
+      match: { id: "match-bench", organization_id: "org-del-partido", modality: "9v9", scheduled_at: "2026-09-25T20:00:00Z", status: "confirmed", team_a_label: "Rojo", team_b_label: "Azul" },
       result: null, teamAPlayers: [], teamBPlayers: [],
       substitutes: [
         { id: "player-bench", full_name: "Leo suplente", current_rating: 1000, is_guest: false, team: "A" },
@@ -40,6 +40,7 @@ describe("MatchDetailPage", () => {
       ]
     });
     render(await MatchDetailPage({ params: Promise.resolve({ id: "match-bench" }), searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("link", { name: "Volver al historial" })).toHaveAttribute("href", "/matches?org=org-del-partido");
     expect(screen.getByRole("region", { name: "Suplentes convocados" })).toHaveTextContent("Leo suplente");
     expect(screen.getByRole("region", { name: "Suplentes convocados" })).toHaveTextContent("Rojo");
     expect(screen.getByRole("region", { name: "Suplentes convocados" })).toHaveTextContent("Equipo por definir");

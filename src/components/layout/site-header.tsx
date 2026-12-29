@@ -5,7 +5,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import { useActivePublicGroup } from "@/components/groups/active-public-group";
 import { OrganizationPublicNav } from "@/components/layout/organization-public-nav";
+import { buildAdminLoginPath } from "@/lib/auth/redirects";
 import { PRIMARY_PUBLIC_NAV_ITEMS } from "@/lib/constants";
 import { withPublicQuery } from "@/lib/org";
 import { cn } from "@/lib/utils";
@@ -26,22 +28,6 @@ function isActivePath(currentPath: string, href: string) {
 
 function isOrganizationSectionPath(currentPath: string) {
   return ORGANIZATION_SECTION_PATHS.some((href) => isActivePath(currentPath, href));
-}
-
-function humanizeOrganizationKey(value: string | null) {
-  if (!value) return null;
-
-  const normalized = value.trim();
-  if (!normalized) return null;
-
-  return normalized
-    .split("-")
-    .map((segment, index) => {
-      if (!segment) return segment;
-      if (index === 0) return segment.charAt(0).toUpperCase() + segment.slice(1);
-      return segment;
-    })
-    .join(" ");
 }
 
 function MenuToggleIcon({ open }: { open: boolean }) {
@@ -86,7 +72,9 @@ export function SiteHeader({
   const safePathname = pathname ?? "";
   const router = useRouter();
   const searchParams = useSearchParams();
-  const organizationKey = searchParams.get("org");
+  const groups = searchParams.getAll("org");
+  const organizationKey = groups.length === 1 ? groups[0].trim() || null : null;
+  const adminHref = withPublicQuery("/admin", { organizationKey });
   const searchKey = searchParams.toString();
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(initialIsAuthenticated);
@@ -95,7 +83,7 @@ export function SiteHeader({
   const signOutInFlight = useRef(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
-  const [currentOrganizationName, setCurrentOrganizationName] = useState<string | null>(null);
+  const activeGroup = useActivePublicGroup();
 
   const publicModule = "organizations";
   const isOrganizationSection = isOrganizationSectionPath(safePathname);
@@ -105,7 +93,7 @@ export function SiteHeader({
     organizationKey,
     module: publicModule
   });
-  const currentOrganizationLabel = currentOrganizationName ?? humanizeOrganizationKey(organizationKey);
+  const currentOrganizationLabel = activeGroup?.slug === organizationKey ? activeGroup.name : null;
   const primaryNavItems = PRIMARY_PUBLIC_NAV_ITEMS;
 
   useEffect(() => {
@@ -169,60 +157,6 @@ export function SiteHeader({
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [isMobileMenuOpen]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function resolveOrganizationName() {
-      if (!organizationKey?.trim()) {
-        setCurrentOrganizationName(null);
-        return;
-      }
-
-      setCurrentOrganizationName(null);
-      const supabase = await tryCreateSupabaseBrowserClient();
-      if (cancelled) return;
-      const normalizedKey = organizationKey.trim();
-
-      if (!supabase) {
-        setCurrentOrganizationName(humanizeOrganizationKey(normalizedKey));
-        return;
-      }
-
-      try {
-        const { data: bySlug } = await supabase
-          .from("organizations")
-          .select("name")
-          .eq("slug", normalizedKey)
-          .maybeSingle();
-
-        if (cancelled) return;
-
-        if (bySlug?.name) {
-          setCurrentOrganizationName(String(bySlug.name));
-          return;
-        }
-
-        const { data: byId } = await supabase
-          .from("organizations")
-          .select("name")
-          .eq("id", normalizedKey)
-          .maybeSingle();
-
-        if (cancelled) return;
-        setCurrentOrganizationName(byId?.name ? String(byId.name) : humanizeOrganizationKey(normalizedKey));
-      } catch {
-        if (cancelled) return;
-        setCurrentOrganizationName(humanizeOrganizationKey(normalizedKey));
-      }
-    }
-
-    resolveOrganizationName();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [organizationKey]);
-
   const handleSignOut = async () => {
     if (signOutInFlight.current) return;
     signOutInFlight.current = true;
@@ -252,9 +186,7 @@ export function SiteHeader({
             "inline-flex min-h-11 items-center justify-center rounded-xl border border-emerald-400/40 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/10 md:text-sm",
             compact ? "flex-1 text-center" : ""
           )}
-          href={withPublicQuery("/admin", {
-            organizationKey
-          })}
+          href={adminHref}
         >
           Panel
         </Link>
@@ -276,9 +208,7 @@ export function SiteHeader({
           "inline-flex min-h-11 items-center justify-center rounded-xl border border-emerald-400/40 px-3 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/10 md:text-sm",
           compact ? "w-full text-center" : ""
         )}
-        href={withPublicQuery("/admin/login", {
-          organizationKey
-        })}
+        href={buildAdminLoginPath(adminHref)}
       >
         Ingresar / Registro
       </Link>
@@ -364,8 +294,8 @@ export function SiteHeader({
                   <span className="rounded-full border border-slate-700 px-3 py-1 text-xs font-semibold text-slate-300">
                     {currentOrganizationLabel}
                   </span>
-                ) : (
-                  <span className="text-xs text-slate-400">Explora un grupo para ver ranking, historial y proximos partidos.</span>
+                ) : activeGroup ? null : (
+                  <span className="text-xs text-slate-400">Elegí un grupo para ver el ranking, el historial y los próximos partidos.</span>
                 )}
               </div>
 
@@ -427,8 +357,8 @@ export function SiteHeader({
                 </p>
                 {currentOrganizationLabel ? (
                   <p className="text-sm font-semibold text-slate-200">{currentOrganizationLabel}</p>
-                ) : (
-                  <p className="text-sm text-slate-400">Explora un grupo para ver el contenido publico.</p>
+                ) : activeGroup ? null : (
+                  <p className="text-sm text-slate-400">Elegí un grupo para ver sus partidos.</p>
                 )}
                 <OrganizationPublicNav
                   className="grid-cols-2"

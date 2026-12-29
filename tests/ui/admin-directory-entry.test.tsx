@@ -31,6 +31,13 @@ describe("entrada explícita al directorio de grupos", () => {
     expect(mocks.dashboard).not.toHaveBeenCalled();
   });
 
+  it.each(["ya-no-disponible", ""])("explica que el grupo %j no está disponible antes de elegir otro", async (org) => {
+    render(await AdminDashboardPage({ searchParams: Promise.resolve({ org }) }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/El grupo no está disponible/);
+    expect(screen.getByRole("link", { name: "Administrar Los viernes" })).toBeVisible();
+    expect(mocks.dashboard).not.toHaveBeenCalled();
+  });
+
   it.each([{ view: "groups" }, { view: "groups", org: "viernes" }])("permite elegir el único grupo desde el directorio explícito: %j", async (searchParams) => {
     render(await AdminDashboardPage({ searchParams: Promise.resolve(searchParams) }));
     expect(screen.getByRole("heading", { name: "Tus grupos" })).toBeInTheDocument();

@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 import { withOrgQuery } from "@/lib/org";
+import { MATCH_MODALITIES } from "@/lib/constants";
 
 type AdminSubnavItem = {
   href: string;
@@ -12,18 +13,20 @@ type AdminSubnavItem = {
   active: boolean;
 };
 
-function buildOrganizationItems(pathname: string, organizationKey: string | null): AdminSubnavItem[] {
+function buildOrganizationItems(pathname: string, organizationKey: string | null, modality: string | null): AdminSubnavItem[] {
   const isMatchArea = pathname === "/admin/matches" || pathname.startsWith("/admin/matches/");
   const isAdminsArea = pathname === "/admin/admins";
+  const format = MATCH_MODALITIES.find((value) => value === modality);
+  const onboarding = format ? `?modality=${format}` : "";
 
   return [
     {
-      href: withOrgQuery("/admin", organizationKey),
+      href: withOrgQuery(`/admin${onboarding}`, organizationKey),
       label: "Resumen",
       active: pathname === "/admin"
     },
     {
-      href: withOrgQuery("/admin/players", organizationKey),
+      href: withOrgQuery(`/admin/players${onboarding}`, organizationKey),
       label: "Jugadores",
       active: pathname === "/admin/players"
     },
@@ -65,7 +68,7 @@ export function AdminSubnav() {
     return null;
   }
 
-  const items = buildOrganizationItems(pathname, organizationKey);
+  const items = buildOrganizationItems(pathname, organizationKey, searchParams.get("modality"));
 
   if (!items.length) return null;
 

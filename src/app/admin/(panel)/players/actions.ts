@@ -16,7 +16,8 @@ import {
   reservePlayerPhotoUpload
 } from "@/lib/player-photo-upload-limits";
 import { DEFAULT_SKILL_LEVEL, MAX_SKILL_LEVEL, MIN_SKILL_LEVEL, normalizeSkillLevel } from "@/lib/domain/skill-level";
-import { newPlayerNames, parsePlayerNameList } from "@/lib/domain/player-name-list";
+import { playerNameKey, previewRosterImport } from "./roster-import";
+import { parsePlayerNameList } from "@/lib/domain/player-name-list";
 import { MATCH_MODALITIES } from "@/lib/constants";
 import { readAllRows } from "@/lib/queries/read-all-rows";
 import { playerPositionSchema } from "@/lib/domain/player-positions";
@@ -48,7 +49,7 @@ function validatePositionPreferences(
 
 const createSchema = z.object({
   organizationId: z.string().uuid(),
-  fullName: z.string().min(3, "El nombre debe tener al menos 3 caracteres."),
+  fullName: z.string().trim().min(3, "El nombre debe tener al menos 3 caracteres."),
   skillLevel: z.coerce
     .number()
     .int()
@@ -88,15 +89,21 @@ const rowSchema = z.object({
   ...positionFields
 }).superRefine(validatePositionPreferences);
 
-function withMessage(organizationId: string, error: string | null) {
+function playersPath(organizationId: string, formData?: FormData) {
   const basePath = withOrgQuery("/admin/players", organizationId);
+  const modality = MATCH_MODALITIES.find((value) => value === formData?.get("modality"));
+  return modality ? basePath + (basePath.includes("?") ? "&" : "?") + "modality=" + modality : basePath;
+}
+
+function withMessage(organizationId: string, error: string | null, formData?: FormData) {
+  const basePath = playersPath(organizationId, formData);
   if (!error) return basePath;
   const separator = basePath.includes("?") ? "&" : "?";
   return `${basePath}${separator}error=${encodeURIComponent(error)}&refresh=${Date.now()}`;
 }
 
-function withSuccess(organizationId: string, success: string | null) {
-  const basePath = withOrgQuery("/admin/players", organizationId);
+function withSuccess(organizationId: string, success: string | null, formData?: FormData) {
+  const basePath = playersPath(organizationId, formData);
   if (!success) return basePath;
   const separator = basePath.includes("?") ? "&" : "?";
   return `${basePath}${separator}success=${encodeURIComponent(success)}&refresh=${Date.now()}`;
@@ -105,6 +112,25 @@ function withSuccess(organizationId: string, success: string | null) {
 function rosterDestination(organizationKey: string, message: string, formData: FormData) {
   const modality = MATCH_MODALITIES.find((value) => value === formData.get("modality"));
   return `${withSuccess(organizationKey, message)}&view=edit&from=list${modality ? `&modality=${modality}` : ""}`;
+}
+
+// The private per-group limit is authoritative. Never infer it from the group name or slug.
+function capacityMessage(error: { message: string; code?: string }, count: number, added: number) {
+  if (error.code && error.code !== "23514") return null;
+  const match = error.message.match(/cada grupo admite un m[aá]ximo de (\d+) jugadores activos/i);
+  if (!match) return null;
+  const limit = Number(match[1]);
+  const available = Math.max(0, limit - count);
+  if (added <= available) return `El plantel admite hasta ${limit} jugadores activos. Revisá el cupo antes de volver a intentar.`;
+  const remaining = available === 1 ? "queda 1 lugar" : `quedan ${available} lugares`;
+  const incoming = added === 1 ? "1 nuevo" : `${added} nuevos`;
+  return `Hay ${incoming} y ${remaining} (máximo ${limit} jugadores activos). No se cargó la lista. Ajustala o liberá lugares en el plantel.`;
+}
+
+function readRosterForImport(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, organizationId: string) {
+  return readAllRows((from, to) => supabase.from("players")
+    .select("full_name, active, initial_rank, display_order", { count: "exact" })
+    .eq("organization_id", organizationId).order("id").range(from, to));
 }
 
 function getOptionalPhotoFile(formData: FormData) {
@@ -209,17 +235,18 @@ export async function createPlayerAction(formData: FormData) {
     }
     const supabase = await createSupabaseServerClient();
 
-    const { data: players, error: playersError } = await supabase
-      .from("players")
-      .select("id, initial_rank, display_order")
-      .eq("organization_id", parsed.data.organizationId)
-      .order("initial_rank", { ascending: false });
-
+    const { data: existingPlayers, error: playersError } = await readRosterForImport(supabase, parsed.data.organizationId);
     if (playersError) {
-      redirect(withMessage(organizationQueryKey, playersError.message));
+      redirect(withMessage(organizationQueryKey, "No se pudo consultar el plantel. Intentá de nuevo.", formData));
     }
-
-    const existingPlayers = players ?? [];
+    const name = playerNameKey(parsed.data.fullName);
+    const existing = existingPlayers.find((player) => playerNameKey(player.full_name) === name);
+    if (existing) {
+      const message = existing.active
+        ? "Ese nombre ya está en el plantel. Si es otra persona, diferenciá el nombre."
+        : "Ese nombre ya figura fuera del plantel. Revisá la ficha existente o diferenciá el nombre si es otra persona.";
+      redirect(withMessage(organizationQueryKey, message, formData));
+    }
     const nextInitialRank =
       Math.max(0, ...existingPlayers.map((player) => Number(player.initial_rank) || 0)) + 1;
     const nextDisplayOrder =
@@ -274,12 +301,12 @@ export async function createPlayerAction(formData: FormData) {
     }
     if (photoIncomplete) {
       const notice = "Jugador creado. No pudimos completar la carga de la foto. Revisala y, si falta, volvé a subirla desde su fila.";
-      redirect(`${withOrgQuery("/admin/players", organizationQueryKey)}&view=edit&photoPlayer=${createdPlayer.id}&notice=${encodeURIComponent(notice)}#player-${createdPlayer.id}`);
+      redirect(`${playersPath(organizationQueryKey, formData)}&view=edit&photoPlayer=${createdPlayer.id}&notice=${encodeURIComponent(notice)}#player-${createdPlayer.id}`);
     }
     const message = photoFile ? "Jugador creado correctamente con foto." : "Jugador creado correctamente.";
     redirect(formData.get("from") === "list"
       ? rosterDestination(organizationQueryKey, message, formData)
-      : withSuccess(organizationQueryKey, message));
+      : withSuccess(organizationQueryKey, message, formData));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     redirect(withMessage(String(formData.get("organizationId") ?? ""), toUserMessage(error, "Error inesperado al crear jugador.")));
@@ -293,12 +320,9 @@ export async function bulkCreatePlayersAction(_: { error: string | null }, formD
     const names = parsePlayerNameList(String(formData.get("names") ?? ""));
     await assertOrganizationAdminAction(parsedId.data);
     const supabase = await createSupabaseServerClient();
-    const { data, error } = await readAllRows((from, to) => supabase.from("players")
-      .select("full_name, initial_rank, display_order", { count: "exact" })
-      .eq("organization_id", parsedId.data).order("id").range(from, to));
+    const { data: existing, error } = await readRosterForImport(supabase, parsedId.data);
     if (error) return { error: "No se pudo consultar el plantel. Intentá de nuevo." };
-    const existing = data ?? [];
-    const newNames = newPlayerNames(names, existing.map((player) => player.full_name));
+    const { activeCount, newNames } = previewRosterImport(names, existing);
     if (!newNames.length) return { error: "Todos esos jugadores ya están en el grupo." };
     const initialRank = Math.max(0, ...existing.map((player) => Number(player.initial_rank) || 0));
     const displayOrder = Math.max(0, ...existing.map((player) => Number(player.display_order ?? player.initial_rank) || 0));
@@ -307,6 +331,8 @@ export async function bulkCreatePlayersAction(_: { error: string | null }, formD
       initial_rank: initialRank + index + 1, display_order: displayOrder + index + 1
     })));
     if (insertError) {
+      const capacity = capacityMessage(insertError, activeCount, newNames.length);
+      if (capacity) return { error: capacity };
       if (insertError.code === "23514") return { error: toUserMessage(insertError) };
       return { error: "No se pudo guardar la lista. Revisá el plantel antes de volver a intentar." };
     }
@@ -383,6 +409,10 @@ export async function bulkUpdatePlayersAction(formData: FormData) {
       redirect(withMessage(organizationQueryKey, "Hay IDs de jugadores duplicados en la planilla."));
     }
 
+    if (new Set(rows.map((row) => playerNameKey(row.fullName))).size !== rows.length) {
+      redirect(withMessage(organizationQueryKey, "Hay nombres repetidos. Usá un nombre o apodo distinto para cada jugador.", formData));
+    }
+
     const supabase = await createSupabaseServerClient();
     // Keep the exact Postgres timestamps. Date conversion loses microseconds.
     const { data: changed, error: saveError } = await supabase.rpc("save_group_roster", {
@@ -413,7 +443,7 @@ export async function bulkUpdatePlayersAction(formData: FormData) {
     const message = "Se guardaron todos los cambios de la planilla.";
     redirect(formData.get("from") === "list"
       ? rosterDestination(organizationQueryKey, message, formData)
-      : withSuccess(organizationQueryKey, message));
+      : withSuccess(organizationQueryKey, message, formData));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     redirect(withMessage(organizationId, toUserMessage(error, "No se pudo guardar la planilla.")));
@@ -461,7 +491,7 @@ export async function setPlayerInjuryAction(formData: FormData) {
     const message = isInjured
       ? "Jugador marcado como lesionado. Sigue visible en el ranking y no se cuenta como inactivo."
       : "Jugador marcado como recuperado. Se vuelve a considerar su asistencia habitual.";
-    redirect(`${withSuccess(organizationQueryKey, message)}&view=edit#player-${parsed.data.playerId}`);
+    redirect(`${withSuccess(organizationQueryKey, message, formData)}&view=edit#player-${parsed.data.playerId}`);
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     redirect(withMessage(organizationId, toUserMessage(error, "No se pudo guardar el estado de lesión.")));
@@ -490,7 +520,7 @@ export async function setPlayerArchivedAction(formData: FormData) {
   });
   if (error || typeof changed !== "boolean") {
     const errors: Record<string, string> = {
-      PT409: "El jugador está convocado a un partido pendiente. Quitalo de la convocatoria o resolvé el partido antes de archivarlo.",
+      PT409: "Resolvé primero el partido pendiente de este jugador. Después vas a poder archivarlo.",
       "40001": "La ficha cambió mientras editabas. Recargá el plantel y revisá el jugador.",
       "42501": "No podés cambiar el archivo de este jugador en el grupo seleccionado.",
       "23514": "No hay lugar en el plantel. Liberá un lugar antes de reincorporar al jugador."
@@ -504,7 +534,7 @@ export async function setPlayerArchivedAction(formData: FormData) {
   const message = archive
     ? "Jugador archivado. Conserva sus partidos y estadísticas. Podés recuperarlo en Archivados."
     : "El jugador volvió al plantel con sus partidos y estadísticas.";
-  redirect(`${withSuccess(key, message)}&view=edit`);
+  redirect(`${withSuccess(key, message, formData)}&view=edit`);
 }
 
 export async function deletePlayerAction(formData: FormData) {
@@ -518,7 +548,8 @@ export async function deletePlayerAction(formData: FormData) {
       redirect(
         withMessage(
           String(formData.get("organizationId") ?? ""),
-          parsed.error.issues[0]?.message ?? "Datos invalidos."
+          parsed.error.issues[0]?.message ?? "Datos inválidos.",
+          formData
         )
       );
     }
@@ -535,7 +566,7 @@ export async function deletePlayerAction(formData: FormData) {
       .maybeSingle();
 
     if (playerError || !playerToDelete) {
-      redirect(withMessage(organizationQueryKey, "No se encontro el jugador seleccionado."));
+      redirect(withMessage(organizationQueryKey, "No se encontró el jugador seleccionado.", formData));
     }
 
     const { data: deletion, error: deleteError } = await supabase.rpc("delete_group_player", {
@@ -548,9 +579,12 @@ export async function deletePlayerAction(formData: FormData) {
       redirect(
         withMessage(
           organizationQueryKey,
-          cannotDeleteDueToHistory
-            ? "No se puede eliminar este jugador porque esta vinculado a partidos ya registrados."
-            : toUserMessage(deleteError, "No se pudo eliminar el jugador.")
+          deleteError.code === "PT409"
+            ? "Resolvé primero el partido pendiente de este jugador. Después vas a poder sacarlo del plantel."
+            : cannotDeleteDueToHistory
+              ? "No se puede eliminar este jugador porque está vinculado a partidos ya registrados."
+              : toUserMessage(deleteError, "No se pudo eliminar el jugador."),
+          formData
         )
       );
     }
@@ -563,10 +597,10 @@ export async function deletePlayerAction(formData: FormData) {
     const preserved = deletion && typeof deletion === "object" && !Array.isArray(deletion) && deletion.disposition === "archived";
     redirect(withSuccess(organizationQueryKey, preserved
       ? `${playerToDelete.full_name} salió del plantel. Se conservaron sus partidos y estadísticas.`
-      : `Jugador ${playerToDelete.full_name} eliminado.`));
+      : `Jugador ${playerToDelete.full_name} eliminado.`, formData));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
-    redirect(withMessage(String(formData.get("organizationId") ?? ""), toUserMessage(error, "No se pudo eliminar el jugador.")));
+    redirect(withMessage(String(formData.get("organizationId") ?? ""), toUserMessage(error, "No se pudo eliminar el jugador."), formData));
   }
 }
 
@@ -615,7 +649,7 @@ export async function uploadPlayerPhotoAction(formData: FormData) {
       adminId: admin.userId,
       durationMs: Date.now() - startedAt
     });
-    redirect(withSuccess(organizationQueryKey, "Foto subida correctamente."));
+    redirect(withSuccess(organizationQueryKey, "Foto subida correctamente.", formData));
   } catch (error) {
     if (isNextRedirectError(error)) throw error;
     logError("players.photo.upload.failed", error, {

@@ -43,6 +43,21 @@ describe("SiteHeader", () => {
     mocks.onAuthStateChange.mockReturnValue({data: {subscription: {unsubscribe: mocks.unsubscribe}}});
   });
 
+  it.each([
+    ["org=viernes", "/admin/login?next=%2Fadmin%3Forg%3Dviernes", "/admin?org=viernes", "/matches?org=viernes&module=groups"],
+    ["org=viernes&org=sabado", "/admin/login", "/admin", "/matches?module=groups"]
+  ])("solo conserva un grupo inequívoco al ingresar y navegar desde el ranking (%s)", async (query, login, panel, history) => {
+    mocks.pathname = "/ranking";
+    mocks.searchParams = new URLSearchParams(query);
+    mocks.getSession.mockResolvedValue({ data: { session: null } });
+    render(<SiteHeader />);
+    await waitFor(() => expect(mocks.onAuthStateChange).toHaveBeenCalledOnce());
+    expect(screen.getByRole("link", { name: "Ingresar / Registro" })).toHaveAttribute("href", login);
+    expect(screen.getByRole("link", { name: "Historial" })).toHaveAttribute("href", history);
+    act(() => mocks.onAuthStateChange.mock.calls[0][0]("SIGNED_IN", { user: { id: "fixture" } }));
+    expect(screen.getByRole("link", { name: "Panel" })).toHaveAttribute("href", panel);
+  });
+
   it("conserva los cambios externos de sesión y libera la suscripción al desmontar", async () => {
     mocks.getSession.mockResolvedValue({data: {session: null}});
     const { unmount } = render(<SiteHeader />);

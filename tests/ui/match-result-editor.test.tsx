@@ -100,6 +100,30 @@ function getLineupPayload(container: HTMLElement) {
 }
 
 describe("MatchResultEditor", () => {
+  it("requiere cargar los dos goles en un partido nuevo y acepta un empate 0–0 explícito", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<MatchResultEditor expectedVersion={0} defaultScoreA={null} defaultScoreB={null} existingParticipants={existingParticipants}
+      onSubmit={onSubmit} submitLabel="Guardar" />);
+    const first = screen.getByRole("spinbutton", { name: "Goles de Negro" });
+    const second = screen.getByRole("spinbutton", { name: "Goles de Blanco" });
+    expect(first).toHaveValue(null);
+    expect(second).toHaveValue(null);
+    await user.type(first, "0");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.type(second, "0");
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ scoreA: 0, scoreB: 0 }));
+  });
+
+  it("mantiene los ceros al corregir y avisa que la nota es pública antes de escribir", async () => {
+    render(<MatchResultEditor expectedVersion={1} defaultScoreA={0} defaultScoreB={0} existingParticipants={existingParticipants} submitLabel="Corregir" />);
+    expect(screen.getByRole("spinbutton", { name: "Goles de Negro" })).toHaveValue(0);
+    expect(screen.getByRole("spinbutton", { name: "Goles de Blanco" })).toHaveValue(0);
+    expect(screen.getByRole("textbox", { name: "Notas opcionales" })).toHaveAccessibleDescription(/públicas.*salud/i);
+  });
+
   it("abre invitados incompletos y enfoca el campo faltante antes de guardar el acta", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);

@@ -44,7 +44,7 @@ export function AdminMatchOverview({
           <CardDescription className="mt-2">Armá equipos o retomá un partido desde donde lo dejaste.</CardDescription>
         </div>
         {canWrite ? (
-          <Link className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-accent px-5 py-3 text-sm font-bold text-accent-foreground transition hover:brightness-110" href={withOrgQuery("/admin/matches/new", organizationSlug)}>
+          <Link className={pendingResult || nextMatch || draftMatch ? "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-slate-600 px-4 text-sm font-bold" : "inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-accent px-5 py-3 text-sm font-bold text-accent-foreground transition hover:brightness-110"} href={withOrgQuery("/admin/matches/new", organizationSlug)}>
             + Nuevo partido
           </Link>
         ) : <span className="w-fit rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300">Solo lectura</span>}

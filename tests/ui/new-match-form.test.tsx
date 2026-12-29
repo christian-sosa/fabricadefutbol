@@ -154,6 +154,21 @@ describe("NewMatchForm", () => {
     expect(new FormData(container.querySelector("form")!).getAll("playerIds")).toEqual(players.slice(0, 10).map(player => player.id));
   });
 
+  it("convoca un plantel exacto de una vez y permite deshacer sin dejar arqueros ocultos", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<NewMatchForm defaultScheduledDate={DEFAULT_SCHEDULED_DATE} organizationId="org-1" players={buildPlayers(10)} defaultModality="5v5" />);
+    const selected = () => new FormData(container.querySelector("form")!).getAll("playerIds");
+    await user.click(screen.getByRole("button", { name: "Convocar a los 10" }));
+    expect(selected()).toHaveLength(10);
+    await user.click(screen.getByRole("checkbox", { name: "Arquero Jugador 1" }));
+    await user.click(screen.getByRole("button", { name: "Quitar a todos" }));
+    expect(selected()).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Convocar a los 10" }));
+    expect(screen.getByRole("checkbox", { name: "Arquero Jugador 1" })).not.toBeChecked();
+    await user.selectOptions(screen.getByLabelText("Modalidad"), "6v6");
+    expect(screen.queryByRole("button", { name: "Convocar a los 10" })).not.toBeInTheDocument();
+  });
+
   it("actualiza canchas y posiciones al volver de su administración y conserva el borrador", async () => {
     router.refresh.mockClear();
     const user = userEvent.setup();
