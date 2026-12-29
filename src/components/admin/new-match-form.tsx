@@ -403,6 +403,7 @@ export function NewMatchForm({
     setSelectedPlayers({});
     setGoalkeeperPlayers({});
     setSubstituteAssignments({});
+    setManualDraft({ order: [], picks: {} });
     setSwapId(null);
     setOnlySelected(false);
     searchRef.current?.querySelector("input")?.focus({ preventScroll: true });
@@ -482,7 +483,8 @@ export function NewMatchForm({
     <ActionForm action={createMatchFormAction} className="mt-4 space-y-4 [&_:focus]:scroll-mb-36 [&_:focus]:scroll-mt-24" onFocusCapture={(event) => {
       const bar = actionBar.current;
       const target = event.target;
-      if (!bar || bar.contains(target)) return;
+      // El foco del puntero llega antes de soltar el botón. Moverlo ahí cancela el clic.
+      if (!bar || bar.contains(target) || !target.matches(":focus-visible:not(:active)")) return;
       const bounds = target.getBoundingClientRect();
       if (bounds.height && bounds.bottom + 10 > bar.getBoundingClientRect().top) {
         target.scrollIntoView({ block: "center", behavior: "instant" });
