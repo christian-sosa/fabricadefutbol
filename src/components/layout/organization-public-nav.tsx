@@ -34,7 +34,8 @@ export function OrganizationPublicNav({
     <nav aria-label="Contenido del grupo" className={cn("grid grid-cols-4 gap-1 rounded-xl border border-border bg-card p-1", className)}>
       {ORGANIZATION_PUBLIC_NAV_ITEMS.map((item) => {
         const active = isActivePath(currentPath, item.href);
-        const keepSeason = period !== "current" && item.href === "/matches";
+        const keepSeason = period !== "current" && (item.href === "/matches"
+          || (item.href === "/ranking" && (isActivePath(currentPath, "/matches") || isActivePath(currentPath, "/ranking"))));
 
         return (
           <Link

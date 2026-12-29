@@ -3,6 +3,7 @@ import { ActivePublicGroup } from "@/components/groups/active-public-group";
 import type { ReactNode } from "react";
 
 import { buildSeasonHref } from "@/components/groups/season-filter-links";
+import { SeasonYearRefresh } from "@/components/groups/season-closing-countdown";
 import { cn } from "@/lib/utils";
 
 type GroupSeasonHeaderProps = {
@@ -19,6 +20,7 @@ export function GroupSeasonHeader({ page, group, season, children }: GroupSeason
   return (
     <header className="space-y-2">
       <ActivePublicGroup name={group.name} slug={group.slug} />
+      <SeasonYearRefresh initialNow={new Date().toISOString()} />
       <div className="relative">
         <h1 aria-label={title} aria-describedby="season-group-name" className="flex min-h-11 flex-wrap items-center gap-x-3 break-words pr-32 text-xl font-extrabold tracking-tight text-white lg:text-3xl">
           <span className="sr-only lg:not-sr-only">{title}</span>
@@ -37,7 +39,7 @@ export function GroupSeasonHeader({ page, group, season, children }: GroupSeason
       </div>
       <nav aria-label="Estadísticas del grupo" className="grid grid-cols-2 gap-2 border-b border-slate-800 lg:hidden">
         {(["/ranking", "/matches"] as const).map((path) => (
-          <Link key={path} href={buildSeasonHref(path, group.slug, path === "/matches" ? season : "current")} aria-current={page === path ? "page" : undefined}
+          <Link key={path} href={buildSeasonHref(path, group.slug, season)} aria-current={page === path ? "page" : undefined}
             className={cn("flex min-h-11 items-center justify-center gap-2 border-b-[3px] text-sm font-semibold",
               page === path ? "border-accent text-accent" : "border-transparent text-slate-400 hover:text-white")}>
             <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">

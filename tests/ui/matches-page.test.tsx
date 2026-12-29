@@ -12,7 +12,7 @@ vi.mock("@/lib/queries/public", () => ({
   resolvePublicOrganization: resolveOrganization,
   getViewerAdminOrganizations: getAdminOrganizations
 }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(window.location.search) }));
 import MatchesPage from "@/app/matches/page";
 
 async function renderMatches(params: Record<string, string>) {
@@ -39,6 +39,14 @@ describe("server history page", () => {
     expect(screen.getByText("Página 2 de 3 · 23 partidos")).toBeInTheDocument();
     expect(getCalendar).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "Ver calendario" })).toHaveAttribute("href", "/matches?org=grupo&season=all&page=2&view=calendar");
+  });
+
+  it.each(["calendar", "list"])("permite recuperar una temporada ajena al grupo sin mostrar datos de otro período (%s)", async (view) => {
+    await renderMatches({ org: "grupo", season: "abcdef01-1111-4444-8888-555555555555", page: "4", view });
+    expect(screen.getByRole("heading", { name: "Temporada no disponible" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Ver temporada actual" })).toHaveAttribute("href",
+      view === "calendar" ? "/matches?org=grupo&view=calendar" : "/matches?org=grupo");
+    expect(screen.queryByText(/Página 4|El calendario espera/)).not.toBeInTheDocument();
   });
 
   it("defaults malformed page and season parameters without passing them to the database", async () => {

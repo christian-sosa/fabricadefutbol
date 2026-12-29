@@ -32,4 +32,22 @@ describe("authentication redirect destinations", () => {
     const confirmation = await emailConfirmation(new NextRequest(`${origin}/auth/confirm?token_hash=test-token&type=recovery&next=${encodeURIComponent("/\n/evil.example")}`));
     expect(confirmation.headers.get("location")).toBe(`${origin}/admin/reset-password`);
   });
+
+  it("conserva el destino tras verificar un enlace de recuperación con token", async () => {
+    const next = "/invite/00000000-0000-4000-8000-000000000001";
+    const response = await emailConfirmation(new NextRequest(`${origin}/auth/confirm?type=recovery&token_hash=test&next=${encodeURIComponent(next)}`));
+    expect(response.headers.get("location")).toBe(`${origin}/admin/reset-password?next=${encodeURIComponent(next)}`);
+  });
+
+  it.each([
+    ["recovery", "/admin/forgot-password"],
+    ["signup", "/admin/login"]
+  ])("mantiene el destino para reintentar un enlace incompleto de %s", async (type, path) => {
+    const next = "/admin/players?org=lunes&view=new";
+    const response = await emailConfirmation(new NextRequest(`${origin}/auth/confirm?type=${type}&next=${encodeURIComponent(next)}`));
+    const location = new URL(response.headers.get("location")!);
+    expect(location.pathname).toBe(path);
+    expect(location.searchParams.get("next")).toBe(next);
+    expect(location.searchParams.get("error")).toBeTruthy();
+  });
 });

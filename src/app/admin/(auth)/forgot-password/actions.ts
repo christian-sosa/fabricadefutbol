@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { z } from "zod";
+import { withAuthNext } from "@/lib/auth/redirects";
 import { getClientIpFromHeaders } from "@/lib/rate-limit";
 import { checkSharedRateLimit } from "@/lib/shared-rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -18,7 +19,8 @@ export async function requestPasswordRecovery(_: RecoveryState, formData: FormDa
   if (!limit.allowed) return { error: "Esperá unos minutos antes de solicitar otro enlace.", success: null };
   try {
     const supabase = await createSupabaseServerClient();
-    await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo: new URL("/auth/recovery", appUrl).toString() });
+    const redirectTo = new URL(withAuthNext("/auth/recovery", formData.get("next")), appUrl).toString();
+    await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo });
     // The same response for existing and absent accounts prevents account enumeration.
     return { error: null, success: genericSuccess };
   } catch {

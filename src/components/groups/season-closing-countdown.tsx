@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { getSeasonClosing } from "@/lib/domain/season-closing";
 
-export function SeasonClosingCountdown({ initialNow }: { initialNow: string }) {
+function useSeasonClock(initialNow: string, interval: "year" | "day") {
   const [now, setNow] = useState(initialNow);
   const router = useRouter();
   const closing = getSeasonClosing(new Date(now));
@@ -13,7 +13,8 @@ export function SeasonClosingCountdown({ initialNow }: { initialNow: string }) {
   useEffect(() => {
     function updateDate() {
       const nextNow = new Date();
-      if (getSeasonClosing(nextNow).date === closing.date) return;
+      const next = getSeasonClosing(nextNow);
+      if (interval === "year" ? next.year === closing.year : next.date === closing.date) return;
       setNow(nextNow.toISOString());
       // Refresh the points and PJ too, especially when a new season begins.
       router.refresh();
@@ -26,7 +27,18 @@ export function SeasonClosingCountdown({ initialNow }: { initialNow: string }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", updateDate);
     };
-  }, [closing.date, router]);
+  }, [closing.date, closing.year, interval, router]);
+
+  return closing;
+}
+
+export function SeasonYearRefresh({ initialNow }: { initialNow: string }) {
+  useSeasonClock(initialNow, "year");
+  return null;
+}
+
+export function SeasonClosingCountdown({ initialNow }: { initialNow: string }) {
+  const closing = useSeasonClock(initialNow, "day");
 
   if (!closing.isClosingPeriod) return null;
 

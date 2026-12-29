@@ -89,6 +89,21 @@ describe("google oauth login", () => {
     });
   });
 
+  it("permite elegir la cuenta de Google al regresar a una invitación", async () => {
+    const signInWithOAuth = vi.fn().mockResolvedValue({ data: { url: "https://example.test/start" }, error: null });
+    createSupabaseServerClientMock.mockResolvedValue({ auth: { signInWithOAuth } });
+    const formData = new FormData();
+    formData.set("next", "/invite/token");
+    await expect(loginWithGoogleAction(formData)).rejects.toMatchObject({ url: "https://example.test/start" });
+    expect(signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google",
+      options: {
+        redirectTo: "https://fabricadefutbol.com.ar/auth/callback?next=%2Finvite%2Ftoken",
+        queryParams: { prompt: "select_account" }
+      }
+    });
+  });
+
   it("exchanges the OAuth code and redirects to the requested admin path", async () => {
     const exchangeCodeForSession = vi.fn(async () => ({ error: null }));
     createSupabaseServerClientMock.mockResolvedValue({

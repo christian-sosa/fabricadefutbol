@@ -1,22 +1,8 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 
-import { resolveSafeNextPath } from "@/lib/auth/redirects";
+import { buildAdminLoginPath, resolveSafeNextPath, withAuthNext } from "@/lib/auth/redirects";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-
-function buildRedirectUrl(request: NextRequest, pathname: string, searchParams?: Record<string, string>) {
-  const destination = request.nextUrl.clone();
-  destination.pathname = pathname;
-  destination.search = "";
-
-  if (searchParams) {
-    for (const [key, value] of Object.entries(searchParams)) {
-      destination.searchParams.set(key, value);
-    }
-  }
-
-  return destination;
-}
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
@@ -25,15 +11,16 @@ export async function GET(request: NextRequest) {
   const type = requestUrl.searchParams.get("type") as EmailOtpType | null;
   const code = requestUrl.searchParams.get("code");
 
-  const successRedirect = new URL(type === "recovery" ? "/admin/reset-password" : nextPath, request.nextUrl.origin);
-  if (type !== "recovery") successRedirect.searchParams.set("confirmed", "1");
-  const failureRedirect = buildRedirectUrl(request, "/admin/login", {
-    error: "No pudimos confirmar tu email. Intenta abrir de nuevo el enlace o vuelve a registrarte."
-  });
-  const legacyLinkRedirect = buildRedirectUrl(request, "/admin/login", {
-    error:
-      "Este enlace de confirmacion usa un formato anterior. Si tu cuenta ya quedo confirmada, intenta iniciar sesion. Si no, solicita un nuevo email."
-  });
+  const recovery = type === "recovery";
+  const successRedirect = new URL(recovery ? withAuthNext("/admin/reset-password", nextPath) : nextPath, request.nextUrl.origin);
+  if (!recovery) successRedirect.searchParams.set("confirmed", "1");
+  const failureRedirect = new URL(
+    recovery ? withAuthNext("/admin/forgot-password?error=expired", nextPath) : buildAdminLoginPath(nextPath),
+    request.nextUrl.origin
+  );
+  if (!recovery) {
+    failureRedirect.searchParams.set("error", "No pudimos confirmar tu email. Volvé a abrir el enlace o solicitá uno nuevo.");
+  }
 
   const supabase = await createSupabaseServerClient();
 
@@ -71,5 +58,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(failureRedirect);
   }
 
-  return NextResponse.redirect(legacyLinkRedirect);
+  return NextResponse.redirect(failureRedirect);
 }

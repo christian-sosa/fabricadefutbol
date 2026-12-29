@@ -2,6 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { PreviousSeasons } from "@/components/groups/previous-seasons";
+import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { secondaryActionClass } from "@/components/ui/styles";
 import type { OrganizationSeasonOption } from "@/lib/query/types";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +26,23 @@ export function buildSeasonHref(basePath: string, organizationSlug: string | nul
 
 export function selectedSeasonOption(seasons: OrganizationSeasonOption[], currentSeason: string) {
   return seasons.find((season) => currentSeason === "current" ? season.status === "active" : season.id === currentSeason);
+}
+
+export function isUnavailableSeason(seasons: OrganizationSeasonOption[], season: string) {
+  return season !== "current" && season !== "all" && !selectedSeasonOption(seasons, season);
+}
+
+export function UnavailableSeason({ basePath, organizationSlug, view }: Pick<SeasonFilterLinksProps, "basePath" | "organizationSlug" | "view">) {
+  return (
+    <Card className="space-y-3">
+      <CardTitle>Temporada no disponible</CardTitle>
+      <CardDescription>No encontramos la temporada del enlace en este grupo.</CardDescription>
+      <div className="flex flex-wrap gap-2">
+        <Link className={secondaryActionClass} href={buildSeasonHref(basePath, organizationSlug, "current", view)}>Ver temporada actual</Link>
+        <Link className={secondaryActionClass} href={buildSeasonHref(basePath, organizationSlug, "all", view)}>Ver histórico</Link>
+      </div>
+    </Card>
+  );
 }
 
 export function seasonYear(season: OrganizationSeasonOption) {

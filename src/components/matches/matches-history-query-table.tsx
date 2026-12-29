@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 import { seasonYear, selectedSeasonOption } from "@/components/groups/season-filter-links";
 import { MatchHistoryToolbar } from "@/components/matches/match-history-toolbar";
@@ -10,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead } from "@/components/ui/table";
 import { MatchDateTime } from "@/components/matches/match-date-time";
-import { buildMatchHistoryHref, parseMatchHistoryPage } from "@/lib/match-history-navigation";
+import { buildMatchHistoryHref, isMatchId, parseMatchHistoryPage } from "@/lib/match-history-navigation";
 import { useOrganizationMatchesQuery } from "@/lib/query/hooks";
 import type { OrganizationMatchesResponse, OrganizationSeasonOption } from "@/lib/query/types";
 import { QueryFeedback } from "@/components/ui/query-feedback";
@@ -32,23 +33,60 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
   const season = params.season ?? "current";
   const seasons = params.seasons ?? [];
   const selected = selectedSeasonOption(seasons, season);
+  const seasonId = selected?.id;
   const previous = selected?.status === "active" ? seasons.find((item) => item.status === "closed") : null;
   const searchParams = useSearchParams();
   const page = parseMatchHistoryPage(searchParams.get("page"));
   const initialPage = params.initialPage ?? initialData?.pagination.page ?? 1;
 
+  const summary = useRef<HTMLParagraphElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const focusPage = useRef<number | null>(null);
   const { data, isFetching, isError, refetch } = useOrganizationMatchesQuery({
     organizationId,
     page,
     pageSize,
-    season,
+    season: season === "current" && isMatchId(seasonId) ? seasonId : season,
     initialData: page === initialPage && initialData?.organizationId === organizationId ? initialData : undefined
   });
 
-  const matches = data?.matches ?? [];
-  const pagination = data?.pagination;
-  const outsideRange = Boolean(pagination && pagination.page === page && page > Math.max(1, pagination.totalPages));
+  // A previous page can be present as placeholder data while the requested page loads.
+  const current = data?.pagination.page === page ? data : undefined;
+  const matches = current?.matches ?? [];
+  const pagination = current?.pagination;
+  const paginated = (pagination?.totalPages ?? 0) > 1 || page > 1;
+  useEffect(() => {
+    if (isFetching || (!current && !isError)) return;
+    const saved = window.history.state?.matchHistoryPosition;
+    if (saved?.page === page && Number.isFinite(saved.top)) {
+      // Native restoration can run before the list has regained its full height.
+      focusPage.current = null;
+      window.history.replaceState({ ...window.history.state, matchHistoryPosition: null }, "");
+      if (!isError) window.scrollTo({ top: saved.top, behavior: "instant" });
+      return;
+    }
+    if (focusPage.current !== page) return;
+    focusPage.current = null;
+    if (isError) {
+      feedback.current?.querySelector("button")?.focus({ preventScroll: true });
+      feedback.current?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    summary.current?.focus({ preventScroll: true });
+    summary.current?.scrollIntoView?.({ block: "start" });
+  }, [page, isFetching, current, isError]);
+
+  const outsideRange = Boolean(pagination && page > Math.max(1, pagination.totalPages));
+  function rememberPosition() {
+    window.history.replaceState({
+      ...window.history.state,
+      matchHistoryPosition: { page, top: window.scrollY }
+    }, "");
+  }
+
   const goToPage = (nextPage: number) => {
+    rememberPosition();
+    focusPage.current = nextPage;
     const search = new URLSearchParams(searchParams.toString());
     if (nextPage === 1) search.delete("page");
     else search.set("page", String(nextPage));
@@ -56,7 +94,7 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
     window.history.pushState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
   };
   const detailHref = (matchId: string) => buildMatchHistoryHref({
-    matchId, organizationSlug, season, page: pagination?.page ?? page
+    matchId, organizationSlug, season, page
   });
 
   return (
@@ -72,7 +110,20 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
         />
       ) : null}
       <Card className="overflow-hidden p-0">
-        <QueryFeedback error={isError} fetching={isFetching} hasData={Boolean(matches.length)} onRetry={refetch} />
+        <p ref={summary} tabIndex={-1} aria-live="polite" aria-atomic="true"
+          className={paginated ? "scroll-mt-24 lg:scroll-mt-48 border-b border-slate-800 px-3 py-2 text-sm font-semibold text-slate-200 focus-visible:outline-offset-[-2px]" : "sr-only"}>
+          {pagination
+            ? outsideRange
+              ? `Página ${page} · ${pagination.totalCount} partidos`
+              : `Página ${pagination.page} de ${Math.max(1, pagination.totalPages)} · ${pagination.totalCount} partidos`
+            : `Página ${page}`}
+        </p>
+        <div ref={feedback} className="scroll-mt-24 lg:scroll-mt-48">
+          <QueryFeedback error={isError} fetching={isFetching} hasData={Boolean(matches.length)} onRetry={() => {
+            focusPage.current = page;
+            return refetch();
+          }} />
+        </div>
 
         <div className="divide-y divide-border md:hidden">
           {matches.map((match) => {
@@ -96,6 +147,7 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
                   <Link
                     className="inline-flex min-h-11 shrink-0 items-center text-xs font-semibold text-accent after:absolute after:inset-0 hover:underline focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
                     href={detailHref(match.id)}
+                    onNavigate={rememberPosition}
                   >
                     Ver detalle
                   </Link>
@@ -133,6 +185,7 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
                       <Link
                         className="font-semibold text-emerald-300 hover:underline"
                         href={detailHref(match.id)}
+                        onNavigate={rememberPosition}
                       >
                         Ver detalle
                       </Link>
@@ -161,35 +214,27 @@ export function MatchesHistoryQueryTable(params: MatchesHistoryQueryTableProps) 
           </div>
         ) : null}
 
-        {(pagination?.totalPages ?? 0) > 1 || page > 1 ? (
-          <div className="flex flex-col gap-3 border-t border-slate-800 p-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-slate-400">
-              {pagination
-                ? outsideRange
-                  ? `Página ${page} · ${pagination.totalCount} partidos`
-                  : `Página ${pagination.page} de ${Math.max(1, pagination.totalPages)} · ${pagination.totalCount} partidos`
-                : `Página ${page}`}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {outsideRange ? <Button disabled={isFetching} onClick={() => goToPage(1)} type="button" variant="secondary">Volver al inicio del historial</Button> : null}
-              <Button
-                disabled={page <= 1 || isFetching}
-                onClick={() => goToPage(Math.max(1, page - 1))}
-                type="button"
-                variant="ghost"
-              >
-                Anterior
-              </Button>
-              <Button
-                disabled={!pagination?.hasNextPage || pagination.page !== page || isFetching}
-                onClick={() => goToPage(page + 1)}
-                type="button"
-                variant="ghost"
-              >
-                Siguiente
-              </Button>
-            </div>
-          </div>
+        {paginated ? (
+          <nav aria-label="Páginas del historial" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 p-3">
+            {outsideRange ? <Button disabled={isFetching} onClick={() => goToPage(1)} type="button" variant="secondary">Volver al inicio del historial</Button> : null}
+            <Button
+              disabled={page <= 1 || isFetching}
+              onClick={() => goToPage(Math.max(1, page - 1))}
+              type="button"
+              variant="ghost"
+            >
+              Anterior
+            </Button>
+            <span aria-hidden="true" className="text-sm tabular-nums text-slate-300">{page}{pagination && !outsideRange ? ` / ${pagination.totalPages}` : ""}</span>
+            <Button
+              disabled={!pagination?.hasNextPage || isFetching}
+              onClick={() => goToPage(page + 1)}
+              type="button"
+              variant="ghost"
+            >
+              Siguiente
+            </Button>
+          </nav>
         ) : null}
       </Card>
     </>

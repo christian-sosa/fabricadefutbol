@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { z } from "zod";
+import { invitationToken, readInvitation } from "./invitation";
 
 import {
   ACTION_RATE_LIMITS,
@@ -10,17 +10,11 @@ import {
 } from "@/lib/action-rate-limit";
 import { deriveDisplayName } from "@/lib/auth/profile";
 import { requiresMfaVerification } from "@/lib/auth/mfa";
-import { buildAdminLoginPath } from "@/lib/auth/redirects";
+import { buildAdminLoginPath, withAuthNext } from "@/lib/auth/redirects";
 import { getOrganizationQueryKeyById } from "@/lib/auth/admin";
 import { recordOrganizationAuditEvent } from "@/lib/domain/organization-audit";
-import { acceptOrganizationInvite } from "@/lib/domain/organization-workflow";
+import { acceptOrganizationInvite, InviteAcceptanceError } from "@/lib/domain/organization-workflow";
 import { normalizeEmail, withOrgQuery } from "@/lib/org";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-
-const acceptInviteSchema = z.object({
-  token: z.string().uuid("Invitacion invalida.")
-});
 
 function buildInvitePath(token: string, error?: string) {
   const basePath = `/invite/${token}`;
@@ -29,15 +23,9 @@ function buildInvitePath(token: string, error?: string) {
 }
 
 export async function acceptInviteAction(formData: FormData) {
-  const parsed = acceptInviteSchema.safeParse({
-    token: formData.get("token")
-  });
-
-  if (!parsed.success) {
-    redirect("/admin/login?error=Invitacion%20invalida");
-  }
-
-  const token = parsed.data.token;
+  const parsed = invitationToken.safeParse(formData.get("token"));
+  if (!parsed.success) redirect("/invite/invalida");
+  const token = parsed.data;
   const rateLimit = await checkActionRateLimit({
     scope: "organization-admin-invite:accept",
     organizationId: token,
@@ -48,53 +36,19 @@ export async function acceptInviteAction(formData: FormData) {
     redirect(buildInvitePath(token, formatActionRateLimitMessage(rateLimit)));
   }
 
-  const loginHref = buildAdminLoginPath(`/invite/${token}`);
-  const supabase = await createSupabaseServerClient();
-  const privilegedSupabase = createSupabaseAdminClient() ?? supabase;
-
-  const { data: invite, error: inviteError } = await privilegedSupabase
-    .from("organization_invites")
-    .select("id, organization_id, email, status, expires_at")
-    .eq("invite_token", token)
-    .eq("status", "pending")
-    .maybeSingle();
-
-  if (inviteError) {
-    redirect(buildInvitePath(token, inviteError.message));
-  }
-
-  if (!invite) {
-    redirect(buildInvitePath(token, "Este link no existe, ya fue usado o fue cancelado."));
-  }
-
-  if (invite.expires_at) {
-    const expiresAtMs = Date.parse(invite.expires_at);
-    if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
-      redirect(buildInvitePath(token, "Este link ya expiro. Pedi una nueva invitacion a tu admin."));
-    }
-  }
+  const result = await readInvitation(token);
+  if (!result.ok) redirect(buildInvitePath(token, result.message));
+  const { supabase, privilegedSupabase, invite } = result;
 
   const {
     data: { user }
   } = await supabase.auth.getUser();
 
-  if (!user?.id || !user.email) {
-    redirect(loginHref);
-  }
-
-  if (await requiresMfaVerification(supabase, user)) redirect("/admin/security");
-
-  const { data: organization, error: organizationError } = await privilegedSupabase
-    .from("organizations").select("id, archived_at").eq("id", invite.organization_id).maybeSingle();
-  if (organizationError || !organization || organization.archived_at) {
-    redirect(buildInvitePath(token, "Este grupo no está disponible para aceptar invitaciones."));
-  }
-
-  const userEmail = normalizeEmail(user.email);
+  const path = buildInvitePath(token);
+  if (!user?.id) redirect(buildAdminLoginPath(path));
   const invitedEmail = normalizeEmail(invite.email);
-  if (userEmail !== invitedEmail) {
-    redirect(buildInvitePath(token, `Esta invitacion corresponde a ${invite.email}, pero estas logueado con ${user.email}.`));
-  }
+  if (!user.email || normalizeEmail(user.email) !== invitedEmail) redirect(path);
+  if (await requiresMfaVerification(supabase, user)) redirect(withAuthNext("/admin/security", path));
 
   const { error: ensureAdminError } = await privilegedSupabase.from("admins").upsert(
     {
@@ -105,16 +59,23 @@ export async function acceptInviteAction(formData: FormData) {
   );
 
   if (ensureAdminError) {
-    redirect(buildInvitePath(token, ensureAdminError.message));
+    redirect(buildInvitePath(token, "No pudimos preparar tu cuenta. Volvé a intentar."));
   }
 
-  await acceptOrganizationInvite({
-    supabase: privilegedSupabase,
-    inviteId: invite.id,
-    organizationId: invite.organization_id,
-    invitedEmail,
-    userId: user.id
-  });
+  try {
+    await acceptOrganizationInvite({
+      supabase: privilegedSupabase,
+      inviteId: invite.id,
+      organizationId: invite.organization_id,
+      invitedEmail,
+      userId: user.id
+    });
+  } catch (error) {
+    const failure = error instanceof InviteAcceptanceError ? error : null;
+    if (failure?.invitePending) redirect(buildInvitePath(token, failure.message));
+    const message = failure?.message ?? "No pudimos confirmar el acceso. Revisá tus grupos y, si falta, pedí otra invitación.";
+    redirect(`/admin?view=groups&error=${encodeURIComponent(message)}`);
+  }
 
   await recordOrganizationAuditEvent({
     organizationId: invite.organization_id,

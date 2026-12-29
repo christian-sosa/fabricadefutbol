@@ -47,7 +47,7 @@ export default async function UpcomingPage({
   />;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 [overflow-wrap:anywhere]">
       <ActivePublicGroup name={selectedOrganization.name} slug={selectedOrganization.slug} />
       <header className="space-y-3">
         <h1 className="text-2xl font-black text-slate-100 sm:text-3xl">Próximos partidos</h1>
@@ -73,53 +73,30 @@ export default async function UpcomingPage({
                 <p className="mt-4 text-lg font-bold text-slate-100">{teamLabels.teamA} <span className="px-1 text-sm font-normal text-slate-400">vs.</span> {teamLabels.teamB}</p>
                 <details className="mt-3 border-t border-slate-800">
                   <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-slate-300">Ver jugadores</summary>
-                <div className="mt-4 grid gap-4 md:grid-cols-2">
-                  <div className="rounded-xl border border-slate-800 bg-slate-900 p-3">
-                    <p className="mb-2 text-sm font-semibold text-slate-300">{teamLabels.teamA}</p>
-                    <ul className="space-y-2 text-sm">
-                      {item.teamAPlayers.map((player) => (
-                        <li className="flex items-center justify-between gap-3" key={player.id}>
-                          <div className="flex items-center gap-2">
-                            <PlayerAvatar hasPhoto={Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.is_guest ? undefined : player.id} size="sm" />
-                            <span className="flex items-center gap-2">
-                              {player.full_name}
-                              {player.is_guest ? (
-                                <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                                  Invitado
-                                </span>
-                              ) : null}
-                              {item.match.goalkeeper_player_ids?.includes(player.id) ? <span className="text-xs text-slate-400">Arquero</span> : null}
-                            </span>
-                          </div>
-                          {!player.is_guest ? <span className="font-semibold text-emerald-300">{formatRendimiento(player.current_rating)}</span> : null}
-                        </li>
-                      ))}
-                    </ul>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    {[
+                      { side: "A", label: teamLabels.teamA, players: item.teamAPlayers },
+                      { side: "B", label: teamLabels.teamB, players: item.teamBPlayers }
+                    ].map(({ side, label, players }) => (
+                      <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900 p-3" key={side}>
+                        <p className="mb-2 text-sm font-semibold text-slate-300">{label}</p>
+                        <ul className="space-y-2 text-sm">
+                          {players.map((player) => (
+                            <li className="flex items-center gap-2" key={player.id}>
+                              <PlayerAvatar hasPhoto={Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.is_guest ? undefined : player.id} size="sm" />
+                              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                                <span>{player.full_name}</span>
+                                {player.is_guest ? <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">Invitado</span> : null}
+                                {item.match.goalkeeper_player_ids?.includes(player.id) ? <span className="text-xs text-slate-400">Arquero</span> : null}
+                              </span>
+                              {!player.is_guest ? <span className="shrink-0 font-semibold text-emerald-300">{formatRendimiento(player.current_rating)}</span> : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
-                  <div className="rounded-xl border border-slate-800 bg-slate-900 p-3">
-                    <p className="mb-2 text-sm font-semibold text-slate-300">{teamLabels.teamB}</p>
-                    <ul className="space-y-2 text-sm">
-                      {item.teamBPlayers.map((player) => (
-                        <li className="flex items-center justify-between gap-3" key={player.id}>
-                          <div className="flex items-center gap-2">
-                            <PlayerAvatar hasPhoto={Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.is_guest ? undefined : player.id} size="sm" />
-                            <span className="flex items-center gap-2">
-                              {player.full_name}
-                              {player.is_guest ? (
-                                <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-300">
-                                  Invitado
-                                </span>
-                              ) : null}
-                              {item.match.goalkeeper_player_ids?.includes(player.id) ? <span className="text-xs text-slate-400">Arquero</span> : null}
-                            </span>
-                          </div>
-                          {!player.is_guest ? <span className="font-semibold text-emerald-300">{formatRendimiento(player.current_rating)}</span> : null}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-                <MatchSubstitutesList players={item.substitutes ?? []} teamLabels={teamLabels} />
+                  <MatchSubstitutesList players={item.substitutes ?? []} teamLabels={teamLabels} />
                 </details>
                 <Link
                   className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline"

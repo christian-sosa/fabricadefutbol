@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SecurityForm } from "@/app/admin/(auth)/security/security-form";
 
-const mocks = vi.hoisted(() => ({ listFactors: vi.fn(), getAuthenticatorAssuranceLevel: vi.fn(), enroll: vi.fn(), unenroll: vi.fn(), challengeAndVerify: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ listFactors: vi.fn(), getAuthenticatorAssuranceLevel: vi.fn(), enroll: vi.fn(), unenroll: vi.fn(), challengeAndVerify: vi.fn(), refresh: vi.fn(), replace: vi.fn() }));
 vi.mock("@/lib/supabase/client", () => ({ createSupabaseBrowserClient: () => ({ auth: { mfa: mocks } }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, replace: mocks.replace }) }));
 const pendingFactor = { id: "pending", status: "unverified", factor_type: "totp", friendly_name: "Fábrica de Fútbol 123" };
 const qr = "data:image/svg+xml;utf-8,<svg></svg>";
 function list(all: Array<typeof pendingFactor> = []) { return { data: { all, totp: all.filter((factor) => factor.status === "verified") }, error: null }; }
@@ -26,6 +26,16 @@ async function enroll() {
 }
 
 describe("SecurityForm", () => {
+  it("vuelve a la invitación solo después de verificar el segundo factor", async () => {
+    const next = "/invite/00000000-0000-4000-8000-000000000001";
+    mocks.listFactors.mockResolvedValue(list([{ ...pendingFactor, status: "verified" }]));
+    render(<SecurityForm nextPath={next} />);
+    const code = await screen.findByRole("textbox", { name: "Código del autenticador" });
+    await userEvent.type(code, "123456");
+    expect(mocks.replace).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Verificar código" }));
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(next);
+  });
   it("no habilita enrollment cuando falla la lectura inicial de factores", async () => {
     mocks.listFactors.mockResolvedValue({ data: null, error: new Error("offline") });
     render(<SecurityForm />);

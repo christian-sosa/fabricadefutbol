@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { trackAnalyticsEvent } from "@/lib/analytics/client";
+import { withAuthNext } from "@/lib/auth/redirects";
 import { GROWTH_EVENTS } from "@/lib/growth";
 
 const initialLoginState: LoginState = { error: null };
@@ -131,7 +132,7 @@ export function LoginForm({ nextPath = "/admin", initialMode = "login" }: { next
   const [loginState, loginAction] = useActionState(loginAdminAction, initialLoginState);
   const [registerState, registerAction] = useActionState(registerAdminAction, initialRegisterState);
   const isRegisterMode = mode === "register";
-  const isGroupRegistration = isRegisterMode && (nextPath === "/admin" || nextPath === "/admin/new");
+  const isGroupRegistration = isRegisterMode && (nextPath === "/admin" || nextPath === "/admin/new" || nextPath.startsWith("/admin?preferredOrg="));
   const isInvitation = nextPath.startsWith("/invite/");
 
   return (
@@ -145,7 +146,7 @@ export function LoginForm({ nextPath = "/admin", initialMode = "login" }: { next
             ? "La cuenta es para quien organiza. Después elegís el nombre del grupo; los jugadores entran por un link."
             : isRegisterMode
               ? isInvitation ? "Creá tu cuenta para aceptar la invitación al grupo." : "Creá una cuenta para administrar tu grupo."
-              : "Entrá con Google o con tu email para administrar tu grupo."}
+              : isInvitation ? "Ingresá con la cuenta que recibió la invitación al grupo." : "Entrá con Google o con tu email para administrar tu grupo."}
         </p>
         {isGroupRegistration ? (
           <ol aria-label="Pasos para crear tu grupo" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
@@ -207,7 +208,7 @@ export function LoginForm({ nextPath = "/admin", initialMode = "login" }: { next
 
             {loginState.error ? <p className="text-sm font-semibold text-danger" role="alert">{loginState.error}</p> : null}
             <LoginSubmitButton />
-            <Link className="block text-center text-sm font-semibold text-emerald-300 underline" href="/admin/forgot-password">Olvidé mi contraseña</Link>
+            <Link className="flex min-h-11 items-center justify-center text-sm font-semibold text-emerald-300 underline" href={withAuthNext("/admin/forgot-password", nextPath)}>Olvidé mi contraseña</Link>
           </form>
         )}
 

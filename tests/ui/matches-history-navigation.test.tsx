@@ -78,27 +78,45 @@ describe("history navigation", () => {
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await screen.findByRole("alert");
     expect(window.location.search).toBe("?org=la-banda&season=all&page=2");
-    expect(screen.getByText("Página 2")).toBeInTheDocument();
+    expect(screen.getByText("Página 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toHaveFocus();
     expect(screen.queryAllByText("Figura: Figura de página 1")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Siguiente" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Anterior" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     await screen.findByText("Página 2 de 3 · 30 partidos");
+    expect(screen.getByText("Página 2 de 3 · 30 partidos")).toHaveFocus();
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls.every(([url]) => String(url).includes("page=2&"))).toBe(true);
     expect(screen.getAllByRole("link", { name: "Ver detalle" })[0]).toHaveAttribute("href", "/matches/match-2?org=la-banda&season=all&page=2");
     expect(screen.getByRole("link", { name: "Ver calendario" })).toHaveAttribute("href", "/matches?org=la-banda&season=all&page=2&view=calendar");
   });
 
+  it("anuncia la página elegida, enfoca su inicio y no presenta partidos viejos como actuales", async () => {
+    const pageTwo = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pageTwo.promise));
+    mountHistory();
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+    expect(screen.queryByText("Figura: Figura de página 1")).not.toBeInTheDocument();
+    pageTwo.resolve(Response.json(pageData(2)));
+    const summary = await screen.findByText("Página 2 de 3 · 30 partidos");
+    expect(summary).toHaveFocus();
+    expect(summary).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("navigation", { name: "Páginas del historial" })).toBeVisible();
+  });
+
   it("restores the page when navigating Back and Forward", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(pageData(2))));
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    vi.stubGlobal("scrollY", 735);
     mountHistory();
     await user.click(screen.getByRole("button", { name: "Siguiente" }));
     await screen.findByText("Página 2 de 3 · 30 partidos");
     act(() => { window.history.back(); });
     await screen.findByText("Página 1 de 3 · 30 partidos");
     expect(window.location.search).toBe("?org=la-banda&season=all");
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ top: 735, behavior: "instant" }));
     act(() => { window.history.forward(); });
     await screen.findByText("Página 2 de 3 · 30 partidos");
   });

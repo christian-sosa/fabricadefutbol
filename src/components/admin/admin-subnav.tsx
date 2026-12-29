@@ -75,12 +75,12 @@ export function AdminSubnav() {
   return (
     <section className="border-t border-slate-800 bg-slate-950/50 p-2 sm:px-4 sm:py-3">
       <div className="space-y-3">
-        <nav aria-label="Administración del grupo" className="flex gap-1 overflow-x-auto sm:gap-2">
+        <nav aria-label="Administración del grupo" className="grid grid-cols-3 gap-1 sm:grid-cols-6 sm:gap-2">
           {items.map((item) => (
             <Link
               aria-current={item.active ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-11 shrink-0 flex-1 items-center justify-center rounded-xl border px-3 py-2 text-xs font-semibold transition md:text-sm",
+                "inline-flex min-h-11 min-w-0 items-center justify-center rounded-xl border px-1 py-2 text-center text-xs font-semibold transition [overflow-wrap:anywhere] sm:px-2 md:text-sm",
                 item.active
                   ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
                   : "border-transparent text-slate-400 hover:bg-slate-800 hover:text-white"

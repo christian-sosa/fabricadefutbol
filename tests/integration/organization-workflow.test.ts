@@ -141,7 +141,7 @@ describe("organization workflow", () => {
         invitedEmail: "nuevo@example.com",
         userId: "admin-invited"
       })
-    ).rejects.toThrow("Este grupo ya alcanzo el maximo de 4 administradores.");
+    ).rejects.toThrow("Este grupo ya alcanzó el máximo de 4 administradores.");
 
     expect(fake.table("organization_admins")).toHaveLength(4);
     expect(fake.find("organization_admins", (row) => row.admin_id === "admin-invited")).toBeNull();

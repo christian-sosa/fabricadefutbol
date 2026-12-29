@@ -6,6 +6,7 @@ import { GroupShareActions } from "@/components/groups/group-share-actions";
 import { OrganizationImage } from "@/components/groups/organization-image";
 import { PublicGroupGrowthCta } from "@/components/groups/public-group-growth-cta";
 import { SeasonClosingCountdown } from "@/components/groups/season-closing-countdown";
+import { buildSeasonHref, selectedSeasonOption } from "@/components/groups/season-filter-links";
 import { OrganizationPublicNav } from "@/components/layout/organization-public-nav";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
 import { MatchDateTime } from "@/components/matches/match-date-time";
@@ -17,7 +18,7 @@ import { buildMatchHistoryHref, parseMatchHistorySeason } from "@/lib/match-hist
 import { getOrganizationImageUrl } from "@/lib/organization-images";
 import { withOrgQuery } from "@/lib/org";
 import { buildAbsolutePublicUrl, getPublicAppUrl } from "@/lib/public-url";
-import { getHomeSummary, getViewerAdminOrganizations, resolvePublicOrganization } from "@/lib/queries/public";
+import { getHomeSummary, getOrganizationSeasons, getViewerAdminOrganizations, resolvePublicOrganization } from "@/lib/queries/public";
 import { formatRendimiento } from "@/lib/utils";
 import { buildPublicMetadata } from "@/lib/seo";
 
@@ -37,7 +38,11 @@ export default async function GroupsPage({ searchParams }: {
     resolvePublicOrganization(resolvedSearchParams.org),
     getViewerAdminOrganizations()
   ]);
-  const summary = await getHomeSummary(selectedOrganization?.id ?? null);
+  const [summary, seasons] = await Promise.all([
+    getHomeSummary(selectedOrganization?.id ?? null),
+    getOrganizationSeasons(selectedOrganization?.id ?? null)
+  ]);
+  const currentSeason = selectedSeasonOption(seasons, "current");
   const commit = process.env.VERCEL_GIT_COMMIT_SHA;
   const productionRevision = process.env.VERCEL_ENV === "production" && commit && /^[a-f0-9]{40}$/.test(commit)
     && getSupabaseTargetEnv() === "production" && getPublicAppUrl() === "https://fabricadefutbol.com.ar"
@@ -45,8 +50,8 @@ export default async function GroupsPage({ searchParams }: {
   const groupShareUrl = selectedOrganization
     ? buildAbsolutePublicUrl(withShareTracking(withOrgQuery("/groups", selectedOrganization.slug), "group"))
     : null;
-  const rankingShareUrl = selectedOrganization
-    ? buildAbsolutePublicUrl(withShareTracking(withOrgQuery("/ranking", selectedOrganization.slug), "ranking"))
+  const rankingShareUrl = selectedOrganization && currentSeason && currentSeason.id !== "current"
+    ? buildAbsolutePublicUrl(withShareTracking(buildSeasonHref("/ranking", selectedOrganization.slug, currentSeason.id), "ranking"))
     : null;
   const groupSwitcher = (
     <OrganizationSwitcher
@@ -81,7 +86,7 @@ export default async function GroupsPage({ searchParams }: {
                 </dl>
               </div>
             </div>
-            <details className="rounded-xl border border-slate-800 px-3">
+            <details className="rounded-xl border border-slate-800 px-3" key={selectedOrganization.id}>
               <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold text-slate-300">Cambiar grupo</summary>
               <div className="pb-3 pt-1">{groupSwitcher}</div>
             </details>
@@ -131,11 +136,11 @@ export default async function GroupsPage({ searchParams }: {
               <ol className="mt-1 divide-y divide-slate-800">
                 {summary.topPlayers.map((player, index) => (
                   <li key={player.id}>
-                    <Link aria-label={`Ver ranking de ${player.full_name}: ${formatRendimiento(player.current_rating)} puntos, ${player.matches_played === 1 ? "1 partido jugado" : `${player.matches_played} partidos jugados`}`} className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_4rem_2rem] items-center gap-3 rounded-lg py-2 text-sm transition hover:bg-slate-800 lg:pr-3" href={withOrgQuery("/ranking", selectedOrganization.slug)}>
-                      <span className="flex min-w-0 items-center gap-3">
+                    <Link aria-label={`Ver ranking de ${player.full_name}: ${formatRendimiento(player.current_rating)} puntos, ${player.matches_played === 1 ? "1 partido jugado" : `${player.matches_played} partidos jugados`}`} className="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_4rem_2rem] items-center gap-3 rounded-lg py-2 text-sm transition hover:bg-slate-800 lg:pr-3" href={`${withOrgQuery("/ranking", selectedOrganization.slug)}&player=${encodeURIComponent(player.id)}`}>
+                      <span className="flex min-w-0 items-center gap-1.5 sm:gap-3">
                         <span className="w-4 shrink-0 text-center text-xs text-slate-400">{index + 1}</span>
-                        <PlayerAvatar hasPhoto={player.photo_path === undefined ? undefined : Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.id} size="sm" />
-                        <span className="truncate font-medium">{player.full_name}</span>
+                        <PlayerAvatar className="max-h-7 max-w-7 min-[370px]:max-h-9 min-[370px]:max-w-9" hasPhoto={player.photo_path === undefined ? undefined : Boolean(player.photo_path)} name={player.full_name} photoUpdatedAt={player.photo_updated_at} playerId={player.id} size="sm" />
+                        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{player.full_name}</span>
                       </span>
                       <span className="text-right font-semibold tabular-nums text-emerald-300">{formatRendimiento(player.current_rating)}</span>
                       <span className="text-right tabular-nums text-slate-300">{player.matches_played}</span>
@@ -147,7 +152,7 @@ export default async function GroupsPage({ searchParams }: {
             </Card>
           </section>
 
-          <GroupShareActions groupName={selectedOrganization.name} groupUrl={groupShareUrl ?? undefined} rankingUrl={rankingShareUrl ?? undefined} source="groups_page" />
+          <GroupShareActions groupName={selectedOrganization.name} groupUrl={groupShareUrl ?? undefined} rankingUrl={rankingShareUrl ?? undefined} rankingPeriod={currentSeason?.label} source="groups_page" />
         </>
       ) : (
         <GroupPicker title="Grupos" basePath="/groups" unavailable={resolvedSearchParams.org != null}

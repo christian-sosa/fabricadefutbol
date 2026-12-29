@@ -80,6 +80,21 @@ describe("MatchDetailPage", () => {
     expect(getMatchDetailsMock).toHaveBeenLastCalledWith("match-calendar", "grupo-a");
   });
 
+  it("identifica el grupo de un acta directa y conserva la selección al volver al calendario", async () => {
+    getMatchDetailsMock.mockResolvedValueOnce({
+      organization: { slug: "el-barrio", name: "Los del barrio" },
+      match: { id: "match-calendar", organization_id: "org", modality: "5v5", scheduled_at: "2025-12-31T00:30:00.000Z", status: "finished" },
+      result: null, teamAPlayers: [], teamBPlayers: []
+    });
+    render(await MatchDetailPage({
+      params: Promise.resolve({ id: "match-calendar" }),
+      searchParams: Promise.resolve({ season: "all", view: "calendar", from: "2025-12-01", to: "2025-12-31", month: "2025-12", day: "2025-12-31" })
+    }));
+    expect(screen.getByText("Los del barrio")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Volver al calendario" })).toHaveAttribute("href",
+      "/matches?org=el-barrio&season=all&view=calendar&from=2025-12-01&to=2025-12-31&month=2025-12&day=2025-12-31#partidos-del-dia");
+  });
+
   it.each(MATCH_MODALITIES)("shows saved %s pitches with names and no rating list", async (modality) => {
     const size = TEAM_SIZE_BY_MODALITY[modality];
     const preset = FORMATION_PRESETS[modality][0];

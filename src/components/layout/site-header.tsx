@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { useActivePublicGroup } from "@/components/groups/active-public-group";
 import { OrganizationPublicNav } from "@/components/layout/organization-public-nav";
-import { buildAdminLoginPath } from "@/lib/auth/redirects";
+import { buildAdminLoginPath, buildPublicAdminPath } from "@/lib/auth/redirects";
 import { PRIMARY_PUBLIC_NAV_ITEMS } from "@/lib/constants";
 import { withPublicQuery } from "@/lib/org";
 import { cn } from "@/lib/utils";
@@ -55,10 +55,13 @@ function MenuToggleIcon({ open }: { open: boolean }) {
   );
 }
 
+const EMAIL_CONFIRMATION_PATH = "/auth/confirm-email";
 
 async function tryCreateSupabaseBrowserClient() {
   try {
     const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
+    // The route can change while the client module is still loading.
+    if (window.location.pathname === EMAIL_CONFIRMATION_PATH) return null;
     return createSupabaseBrowserClient();
   } catch {
     return null;
@@ -70,11 +73,14 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const pathname = usePathname();
   const safePathname = pathname ?? "";
+  const confirmingEmail = safePathname === EMAIL_CONFIRMATION_PATH;
   const router = useRouter();
   const searchParams = useSearchParams();
   const groups = searchParams.getAll("org");
   const organizationKey = groups.length === 1 ? groups[0].trim() || null : null;
-  const adminHref = withPublicQuery("/admin", { organizationKey });
+  const adminHref = isActivePath(safePathname, "/admin")
+    ? withPublicQuery("/admin", { organizationKey })
+    : buildPublicAdminPath(organizationKey);
   const searchKey = searchParams.toString();
   const [mounted, setMounted] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(initialIsAuthenticated);
@@ -104,8 +110,9 @@ export function SiteHeader({
     setIsAuthenticated(initialIsAuthenticated);
   }, [initialIsAuthenticated]);
 
-
   useEffect(() => {
+    // Supabase consumes a PKCE code on initialization. Only the confirmation form should exchange it.
+    if (confirmingEmail) return;
     let active = true;
     let unsubscribe: (() => void) | undefined;
 
@@ -139,7 +146,7 @@ export function SiteHeader({
       active = false;
       unsubscribe?.();
     };
-  }, []);
+  }, [confirmingEmail]);
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -291,7 +298,7 @@ export function SiteHeader({
                   Grupos
                 </span>
                 {currentOrganizationLabel ? (
-                  <span className="rounded-full border border-slate-700 px-3 py-1 text-xs font-semibold text-slate-300">
+                  <span className="min-w-0 rounded-full border border-slate-700 px-3 py-1 text-xs font-semibold text-slate-300 [overflow-wrap:anywhere]">
                     {currentOrganizationLabel}
                   </span>
                 ) : activeGroup ? null : (
@@ -315,7 +322,7 @@ export function SiteHeader({
             }}
           >
             <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Navegacion</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Navegación</p>
               <nav aria-label="Navegación principal móvil" className="grid gap-2">
                 {primaryNavItems.map((item) => {
                   const active =
@@ -353,10 +360,10 @@ export function SiteHeader({
             {shouldShowMobileOrganizationSubnav ? (
               <div className="space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-                  Submenu de Grupos
+                  Submenú de Grupos
                 </p>
                 {currentOrganizationLabel ? (
-                  <p className="text-sm font-semibold text-slate-200">{currentOrganizationLabel}</p>
+                  <p className="text-sm font-semibold text-slate-200 [overflow-wrap:anywhere]">{currentOrganizationLabel}</p>
                 ) : activeGroup ? null : (
                   <p className="text-sm text-slate-400">Elegí un grupo para ver sus partidos.</p>
                 )}

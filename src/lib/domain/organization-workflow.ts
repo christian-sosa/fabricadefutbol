@@ -7,6 +7,12 @@ type DbClient =
 
 const MAX_ORGANIZATION_ADMINS = 4;
 
+export class InviteAcceptanceError extends Error {
+  constructor(message: string, readonly invitePending: boolean) {
+    super(message);
+  }
+}
+
 export async function acceptOrganizationInvite(params: {
   supabase: DbClient;
   inviteId: string;
@@ -21,20 +27,21 @@ export async function acceptOrganizationInvite(params: {
     .select("id", { count: "exact", head: true })
     .eq("organization_id", organizationId);
 
-  if (adminCountError) {
-    throw new Error(adminCountError.message);
+  if (adminCountError || currentAdmins == null) {
+    throw new InviteAcceptanceError("No pudimos verificar el cupo. Volvé a intentar.", true);
   }
 
-  if ((currentAdmins ?? 0) >= MAX_ORGANIZATION_ADMINS) {
-    throw new Error("Este grupo ya alcanzo el maximo de 4 administradores.");
+  if (currentAdmins >= MAX_ORGANIZATION_ADMINS) {
+    throw new InviteAcceptanceError("Este grupo ya alcanzó el máximo de 4 administradores.", true);
   }
 
+  const acceptedAt = new Date().toISOString();
   const { data: acceptedInvite, error: acceptInviteError } = await supabase
     .from("organization_invites")
     .update({
       status: "accepted",
       accepted_by: userId,
-      accepted_at: new Date().toISOString()
+      accepted_at: acceptedAt
     })
     .eq("id", inviteId)
     .eq("organization_id", organizationId)
@@ -44,11 +51,11 @@ export async function acceptOrganizationInvite(params: {
     .maybeSingle();
 
   if (acceptInviteError) {
-    throw new Error(acceptInviteError.message);
+    throw acceptInviteError;
   }
 
   if (!acceptedInvite) {
-    throw new Error("La invitacion ya fue usada o cancelada.");
+    throw new InviteAcceptanceError("La invitación ya se usó o fue cancelada.", false);
   }
 
   const { error: insertMembershipError } = await supabase.from("organization_admins").insert({
@@ -57,8 +64,28 @@ export async function acceptOrganizationInvite(params: {
     created_by: userId
   });
 
-  if (insertMembershipError && insertMembershipError.code !== "23505") {
-    throw new Error(insertMembershipError.message);
+  if (insertMembershipError?.code === "23505") {
+    const { data, error } = await supabase.from("organization_admins")
+      .select("id").eq("organization_id", organizationId).eq("admin_id", userId).maybeSingle();
+    if (error || !data) throw insertMembershipError;
+  } else if (insertMembershipError) {
+    // Sólo un rechazo explícito de PostgreSQL descarta que el alta haya quedado aplicada.
+    if (["23502", "23503", "23514", "42501", "P0001"].includes(insertMembershipError.code)) {
+      const { data: restored, error } = await supabase.from("organization_invites")
+        .update({ status: "pending", accepted_by: null, accepted_at: null })
+        .eq("id", inviteId)
+        .eq("organization_id", organizationId)
+        .eq("email", invitedEmail)
+        .eq("status", "accepted")
+        .eq("accepted_by", userId)
+        .eq("accepted_at", acceptedAt)
+        .select("id")
+        .maybeSingle();
+      if (!error && restored) {
+        throw new InviteAcceptanceError("No pudimos darte acceso. Volvé a intentar.", true);
+      }
+    }
+    throw insertMembershipError;
   }
 
   return {

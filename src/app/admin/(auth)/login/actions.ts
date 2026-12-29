@@ -69,7 +69,8 @@ export async function loginWithGoogleAction(formData: FormData) {
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo
+      redirectTo,
+      ...(nextPath.startsWith("/invite/") ? { queryParams: { prompt: "select_account" } } : {})
     }
   });
 

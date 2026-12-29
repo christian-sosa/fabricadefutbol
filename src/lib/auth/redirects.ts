@@ -13,11 +13,17 @@ export function resolveSafeNextPath(next: string | null | undefined, fallback = 
   }
 }
 
-export function buildAdminLoginPath(next?: string | null) {
-  const safeNext = resolveSafeNextPath(next, "/admin");
-  if (!safeNext || safeNext === "/admin") {
-    return "/admin/login";
-  }
+export function buildPublicAdminPath(organizationKey?: string | null) {
+  const preference = organizationKey?.trim();
+  return preference ? `/admin?preferredOrg=${encodeURIComponent(preference)}` : "/admin";
+}
 
-  return `/admin/login?next=${encodeURIComponent(safeNext)}`;
+export function withAuthNext(path: string, next: unknown) {
+  const safeNext = resolveSafeNextPath(typeof next === "string" ? next : null);
+  if (safeNext === "/admin" || safeNext === "/admin/login") return path;
+  return `${path}${path.includes("?") ? "&" : "?"}next=${encodeURIComponent(safeNext)}`;
+}
+
+export function buildAdminLoginPath(next?: string | null) {
+  return withAuthNext("/admin/login", next);
 }

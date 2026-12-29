@@ -31,6 +31,21 @@ describe("demo de Grupos", () => {
     expect(within(screen.getByRole("row", { name: /Nicolás/ })).getByText("1010")).toBeInTheDocument();
   });
 
+  it("reinicia desde Historial sin borrar el partido original ni dejar el simulado", async () => {
+    const user = userEvent.setup();
+    render(<DemoGroup />);
+    await user.click(screen.getByRole("button", { name: "Ver otra opción de equipos" }));
+    await user.click(screen.getByRole("button", { name: /Cargar resultado de ejemplo/ }));
+    await user.click(screen.getByRole("button", { name: "Historial" }));
+    expect(screen.getByText("Equipo A 1 — 2 Equipo B")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reiniciar demo" }));
+    expect(screen.getByText(/Opción 1 de ejemplo/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Historial" }));
+    expect(screen.queryByText("Equipo A 1 — 2 Equipo B")).not.toBeInTheDocument();
+    expect(screen.getByText("Equipo A 3 — 2 Equipo B")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reiniciar demo" })).not.toBeInTheDocument();
+  });
+
   it("permite probar otra opción y consultar el historial coherente con los jugadores", async () => {
     const user = userEvent.setup();
     render(<DemoGroup />);

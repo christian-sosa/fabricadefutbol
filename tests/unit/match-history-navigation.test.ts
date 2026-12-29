@@ -22,6 +22,16 @@ describe("match history navigation", () => {
     expect(buildMatchHistoryHref({})).toBe("/matches");
   });
 
+  it("normaliza la temporada y conserva solo un contexto de calendario válido", () => {
+    expect(parseMatchHistorySeason("CAFE0000-0000-4000-8000-000000000001")).toBe("cafe0000-0000-4000-8000-000000000001");
+    const calendar = { from: "2024-02-10", to: "2024-03-02", month: "2024-02", day: "2024-02-29" };
+    expect(buildMatchHistoryHref({ view: "calendar", calendar }))
+      .toBe("/matches?view=calendar&from=2024-02-10&to=2024-03-02&month=2024-02&day=2024-02-29");
+    expect(buildMatchHistoryHref({ calendar })).toBe("/matches");
+    expect(buildMatchHistoryHref({ view: "calendar", calendar: { from: "2024-03-09", to: "2024-03-01", day: "2024-02-31", month: "2024-15" } }))
+      .toBe("/matches?view=calendar");
+  });
+
   it("preserves calendar context for details and ignores unrecognized view values", () => {
     expect(buildMatchHistoryHref({ organizationSlug: "grupo", season: "all", page: 2, matchId: "match-1", view: "calendar" }))
       .toBe("/matches/match-1?org=grupo&season=all&page=2&view=calendar");
