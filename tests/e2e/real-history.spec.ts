@@ -83,6 +83,41 @@ test("historial real pagina y filtra temporadas; ranking calcula ocho ausencias,
   await page.reload();
   expect(await visibleMatchIds(page, 3)).toEqual(matches.slice(10).map(({ id }) => id));
 
+  await test.step("Recuperar el día y el intervalo desde un acta y con Atrás", async () => {
+    const month = `${year - 1}-12`;
+    const day = `${month}-15`;
+    await page.getByRole("link", { name: "Ver calendario", exact: true }).click();
+    await page.getByLabel("Desde", { exact: true }).fill(`${month}-10`);
+    await page.getByLabel("Ir al mes", { exact: true }).fill(month);
+    const date = page.getByRole("button", { name: `15 de diciembre de ${year - 1}: 1 partido`, exact: true });
+    await date.click();
+    const panel = page.locator("#partidos-del-dia");
+    await expect(panel).toBeFocused();
+    const detail = panel.getByRole("link", { name: /Ver partido/ });
+    await expect(detail).toBeInViewport();
+    const checkCalendar = async () => {
+      await expect(page).toHaveURL((url) => url.pathname === "/matches" && url.searchParams.get("org") === group.slug
+        && url.searchParams.get("view") === "calendar" && url.searchParams.get("season") === "all"
+        && url.searchParams.get("page") === "2" && url.searchParams.get("day") === day);
+      await expect(page.getByLabel("Desde", { exact: true })).toHaveValue(`${month}-10`);
+      await expect(page.getByLabel("Hasta", { exact: true })).toHaveValue(today);
+      await expect(page.getByLabel("Ir al mes", { exact: true })).toHaveValue(month);
+      await expect(date).toHaveAttribute("aria-pressed", "true");
+      await expect(detail).toBeInViewport({ ratio: 1 });
+    };
+    await detail.click();
+    await expect(page).toHaveURL((url) => url.pathname === `/matches/${matches[12].id}`);
+    await page.goBack();
+    await checkCalendar();
+    await detail.click();
+    await page.getByRole("link", { name: "Volver al calendario" }).click();
+    await checkCalendar();
+    await page.reload();
+    await checkCalendar();
+    await page.goto(`/matches/${matches[12].id}`);
+    await expect(page.getByRole("main").getByText(group.slug, { exact: true })).toBeVisible();
+  });
+
   const currentSecond = await readHistory("current", 2);
   expect(currentSecond.pagination).toMatchObject({ totalCount: 11, totalPages: 2 });
   expect(currentSecond.matches.map(({ id }) => id)).toEqual([matches[10].id]);
@@ -128,12 +163,15 @@ test("historial real pagina y filtra temporadas; ranking calcula ocho ausencias,
     expect(Date.parse(previousSeasonOnly!.lastPlayedAt!)).toBe(Date.parse(matches[11].scheduled_at));
     expect(standings.find(({ playerId }) => playerId === players[2].id)).toMatchObject({ matchesPlayed: 0, isAbsent: true, lastPlayedAt: null });
   }
-  // La navegación desde el historial anterior debe abrir el ranking del año en curso.
+  // Historial y ranking conservan la misma temporada hasta cambiarla en el selector.
   const ranking = page.getByRole("link", { name: "Ranking", exact: true }).filter({ visible: true });
   await ranking.click();
-  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === group.slug && !url.searchParams.has("season"));
+  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === group.slug && url.searchParams.get("season") === previousSeason);
+  await expect(page.getByText("2 partidos", { exact: true })).toBeVisible();
   const seasons = page.getByRole("navigation", { name: "Filtrar temporada" });
   const currentLink = seasons.getByRole("link", { name: `E2E Temporada ${year}`, exact: true });
+  await currentLink.click();
+  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === group.slug && !url.searchParams.has("season"));
   await expect(currentLink).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("11 partidos", { exact: true })).toBeVisible();
   const includeAbsent = page.getByRole("checkbox", { name: "Incluir inactivos", exact: true });
@@ -155,7 +193,7 @@ test("historial real pagina y filtra temporadas; ranking calcula ocho ausencias,
   await seasons.getByRole("link", { name: previousLabel, exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("season") === previousSeason);
   await expect(page.getByText("2 partidos", { exact: true })).toBeVisible();
-  await ranking.click();
+  await currentLink.click();
   await expect(currentLink).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("11 partidos", { exact: true })).toBeVisible();
 });

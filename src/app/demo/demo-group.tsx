@@ -210,6 +210,7 @@ export function DemoGroup() {
           <CardTitle>Último partido · simulación</CardTitle>
           <p className="mt-4 text-center text-xl font-black tabular-nums text-slate-100 sm:text-2xl">{scoreline}</p>
           <TeamSummary teams={teams} />
+          <Button className="mt-4 w-full" onClick={resetDemo} variant="secondary">Reiniciar demo</Button>
         </Card>
       ) : null}
       {tab === "Historial" ? (

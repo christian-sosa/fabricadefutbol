@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   pathname: "/",
   searchParams: new URLSearchParams(),
   refresh: vi.fn(),
+  createClient: vi.fn(),
   signOut: vi.fn(),
   getSession: vi.fn(),
   onAuthStateChange: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/client", () => ({
   createSupabaseBrowserClient: () => {
+    mocks.createClient();
     if (mocks.unavailable) throw new Error("unavailable");
     return { from: mocks.from, auth: {
       getSession: mocks.getSession,
@@ -43,8 +45,31 @@ describe("SiteHeader", () => {
     mocks.onAuthStateChange.mockReturnValue({data: {subscription: {unsubscribe: mocks.unsubscribe}}});
   });
 
+  it("reserva el código para el botón de confirmar y vuelve a consultar la sesión al salir de la pantalla", async () => {
+    mocks.pathname = "/auth/confirm-email";
+    mocks.searchParams = new URLSearchParams({ code: "fixture", next: "/invite/fixture" });
+    const { rerender } = render(<SiteHeader />);
+    await act(async () => vi.dynamicImportSettled());
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(mocks.onAuthStateChange).not.toHaveBeenCalled();
+
+    mocks.pathname = "/groups";
+    mocks.searchParams = new URLSearchParams();
+    rerender(<SiteHeader />);
+    expect(await screen.findByRole("link", { name: "Panel" })).toBeVisible();
+    expect(mocks.createClient).toHaveBeenCalledOnce();
+    expect(mocks.onAuthStateChange).toHaveBeenCalledOnce();
+
+    mocks.pathname = "/auth/confirm-email";
+    mocks.searchParams = new URLSearchParams({ code: "otro" });
+    rerender(<SiteHeader />);
+    await act(async () => vi.dynamicImportSettled());
+    expect(mocks.unsubscribe).toHaveBeenCalledOnce();
+    expect(mocks.createClient).toHaveBeenCalledOnce();
+  });
+
   it.each([
-    ["org=viernes", "/admin/login?next=%2Fadmin%3Forg%3Dviernes", "/admin?org=viernes", "/matches?org=viernes&module=groups"],
+    ["org=viernes", "/admin/login?next=%2Fadmin%3FpreferredOrg%3Dviernes", "/admin?preferredOrg=viernes", "/matches?org=viernes&module=groups"],
     ["org=viernes&org=sabado", "/admin/login", "/admin", "/matches?module=groups"]
   ])("solo conserva un grupo inequívoco al ingresar y navegar desde el ranking (%s)", async (query, login, panel, history) => {
     mocks.pathname = "/ranking";

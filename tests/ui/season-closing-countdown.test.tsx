@@ -7,7 +7,7 @@ const { refresh, router } = vi.hoisted(() => {
 });
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-import { SeasonClosingCountdown } from "@/components/groups/season-closing-countdown";
+import { SeasonClosingCountdown, SeasonYearRefresh } from "@/components/groups/season-closing-countdown";
 
 describe("cuenta regresiva de temporada", () => {
   beforeEach(() => {
@@ -16,6 +16,17 @@ describe("cuenta regresiva de temporada", () => {
     refresh.mockReset();
   });
   afterEach(() => vi.useRealTimers());
+
+  it("refresca los filtros solo una vez al cruzar el año de Buenos Aires con la pestaña abierta", () => {
+    render(<SeasonYearRefresh initialNow={new Date().toISOString()} />);
+    vi.setSystemTime(new Date("2027-01-01T02:59:59Z"));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(refresh).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2027-01-01T03:00:00Z"));
+    fireEvent(document, new Event("visibilitychange"));
+    act(() => vi.advanceTimersByTime(120_000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
 
   it("muestra días y una estimación semanal sin pedir datos cada minuto", () => {
     render(<SeasonClosingCountdown initialNow={new Date().toISOString()} />);

@@ -14,10 +14,14 @@ vi.mock("@/app/admin/(panel)/actions", () => ({
 vi.mock("@/app/admin/(panel)/form-actions", () => ({
   createOrganizationFormAction: vi.fn(), setOrganizationListedFormAction: vi.fn(), uploadOrganizationImageFormAction: vi.fn()
 }));
+const { groups, friday } = vi.hoisted(() => {
+  const friday = { id: "group-1", name: "Los viernes", slug: "viernes", is_public: true, created_at: "2026-01-01" };
+  return { groups: vi.fn(() => [friday]), friday };
+});
 vi.mock("@/lib/auth/admin", () => ({
   getAdminOrganizationContext: async () => ({
     admin: { userId: "admin-1", displayName: "Ana", email: "ana@example.test", isSuperAdmin: false },
-    organizations: [{ id: "group-1", name: "Los viernes", slug: "viernes", is_public: true, created_at: "2026-01-01" }]
+    organizations: groups()
   }),
   getAdminOrganizationCreationAccess: async () => ({ canCreateOrganization: false }),
   getArchivedAdminOrganizations: async () => [],
@@ -33,6 +37,22 @@ vi.mock("@/lib/supabase/server", () => ({
 const base = { playersCount: 10, draftsCount: 0, confirmedCount: 0, finishedCount: 1,
   pendingResultsCount: 0, draftMatch: null, pendingResult: null, nextMatch: null, repeatMatch: null, latestMatches: [] };
 describe("próximo paso en el panel", () => {
+  it("abre el grupo público preferido si está entre los que administra", async () => {
+    groups.mockReturnValueOnce([friday, { ...friday, id: "group-2", slug: "lunes", name: "Lunes" }]);
+    await expect(AdminDashboardPage({ searchParams: Promise.resolve({ preferredOrg: "lunes" }) }))
+      .rejects.toThrow("REDIRECT:/admin?org=lunes");
+  });
+
+  it("ignora la preferencia ajena al crear el primer grupo, pero advierte si el enlace protegido es inválido", async () => {
+    groups.mockReturnValueOnce([]);
+    const { unmount } = render(await AdminDashboardPage({ searchParams: Promise.resolve({ preferredOrg: "ajeno" }) }));
+    expect(screen.getByRole("heading", { name: "Creá tu primer grupo" })).toBeInTheDocument();
+    expect(screen.queryByText(/El grupo no está disponible/)).toBeNull();
+    unmount();
+    render(await AdminDashboardPage({ searchParams: Promise.resolve({ preferredOrg: "viernes", org: "ajeno" }) }));
+    expect(screen.getByText(/El grupo no está disponible/)).toBeInTheDocument();
+  });
+
   it("permite completar el primer 5 vs 5 con invitados y conserva el formato al ir a jugadores", async () => {
     dashboard.mockResolvedValueOnce({ ...base, playersCount: 9, finishedCount: 0 });
     render(await AdminDashboardPage({ searchParams: Promise.resolve({ org: "viernes", modality: "5v5" }) }));

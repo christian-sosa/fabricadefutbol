@@ -257,6 +257,13 @@ test("login, resultado, reintento, edicion concurrente y correccion historica co
   const groupRankingScreenshot = testInfo.outputPath("group-top-five-320px.png");
   await groupRanking.screenshot({ path: groupRankingScreenshot, animations: "disabled" });
   await testInfo.attach("group-top-five-320px", { path: groupRankingScreenshot, contentType: "image/png" });
+  const leader = standings[0];
+  await groupRankingRows.first().getByRole("link").click();
+  await expect(page).toHaveURL((url) => url.pathname === "/ranking" && url.searchParams.get("org") === ORG_SLUG && url.searchParams.get("player") === leader.playerId);
+  const leaderProfile = page.getByRole("link", { name: `Ver perfil de ${leader.playerName}`, exact: true });
+  await expect(leaderProfile).toBeVisible();
+  await expect(page.getByRole("article").filter({ has: leaderProfile }).locator("summary")).toBeInViewport({ ratio: 1 });
+  await expectNoHorizontalOverflow(page);
   await page.setViewportSize(originalViewport);
 
   const resultUrl = `/admin/matches/${matchId}/result?org=${ORG_SLUG}`;

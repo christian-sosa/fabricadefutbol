@@ -1,7 +1,9 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { buildSeasonHref, selectedSeasonOption } from "@/components/groups/season-filter-links";
 import { RankingActionsRow, type RankingToolbar } from "@/components/ranking/ranking-actions-row";
 import { Card } from "@/components/ui/card";
 import { PlayerAvatar } from "@/components/ui/player-avatar";
@@ -68,6 +70,7 @@ type RankingTableQueryProps = {
   season?: string;
   initialPlayers?: PlayerComputedStats[];
   initialMatchCount?: number | null;
+  highlightedPlayerId?: string;
   toolbar?: RankingToolbar;
 };
 
@@ -203,17 +206,35 @@ function PlayerActivity({ player }: { player: PlayerComputedStats }) {
   );
 }
 
-export function RankingTableQuery({ organizationId, initialPlayers, initialMatchCount = null, season = "current", toolbar }: RankingTableQueryProps) {
+export function RankingTableQuery({ organizationId, initialPlayers, initialMatchCount = null, season = "current", toolbar, highlightedPlayerId }: RankingTableQueryProps) {
+  // Keep a refetch on the same season as the visible label until the year refreshes.
+  const period = selectedSeasonOption(toolbar?.seasons ?? [], season)?.id ?? season;
   const { data, isFetching, isError, refetch } = useOrganizationStandingsQuery({
     organizationId,
-    season,
+    season: period,
     initialData: organizationId && initialPlayers ? { organizationId, standings: initialPlayers, matchCount: initialMatchCount } : undefined
   });
 
   const players = useMemo(() => rankPlayers(data?.standings ?? initialPlayers ?? []), [data, initialPlayers]);
   const [sortKey, setSortKey] = useState<SortKey>("rank");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
-  const [includeAbsent, setIncludeAbsent] = useState(false);
+  const highlighted = players.find((player) => player.playerId === highlightedPlayerId);
+  const showAbsentForSelection = Boolean(highlighted?.isAbsent && !highlighted.isInjured);
+  const [includeAbsent, setIncludeAbsent] = useState(showAbsentForSelection);
+  const selectedSummary = useRef<HTMLElement>(null);
+  const selectedRow = useRef<HTMLTableRowElement>(null);
+  useEffect(() => {
+    if (!highlightedPlayerId) return;
+    const frame = requestAnimationFrame(() => {
+      const target = selectedSummary.current?.getClientRects().length ? selectedSummary.current : selectedRow.current;
+      target?.scrollIntoView?.({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [highlightedPlayerId]);
+
+  const selectionNote = showAbsentForSelection ? (
+    <p className="text-xs font-normal text-emerald-200">Incluimos inactivos para mostrarte a este jugador. El filtro solo cambia en esta vista.</p>
+  ) : null;
   const [showActivityHelp, setShowActivityHelp] = useState(false);
   const activityDescriptionId = useId();
   const activePlayers = useMemo(() => players.filter((player) => !player.isAbsent || player.isInjured), [players]);
@@ -241,6 +262,18 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
     setSortKey(nextSortKey);
     setSortDirection(getInitialSortDirection(nextSortKey));
   };
+
+  function profileLink(player: PlayerComputedStats) {
+    if (!toolbar) return null;
+    return (
+      <Link aria-label={`Ver perfil de ${player.playerName}`}
+        className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline lg:min-h-7 lg:text-xs"
+        href={buildSeasonHref(`/players/${encodeURIComponent(player.playerId)}`, toolbar.organizationSlug, period)}
+        prefetch={false}>
+        Ver perfil
+      </Link>
+    );
+  }
 
   const table = (
     <Card className="overflow-hidden border-slate-800 bg-slate-900/85 p-0">
@@ -324,9 +357,10 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
             const figuresLabel = figures === 1 ? "1 figura" : `${figures} figuras`;
             const activityAlert = player.isInjured || player.isAbsent || (player.matchesSinceLastPlayed ?? 0) > 0;
             return (
-              <article className="min-w-0" key={player.playerId}>
-                <details className="group">
+              <article className={cn("min-w-0", player.playerId === highlightedPlayerId && "border-l-2 border-l-emerald-300 bg-emerald-950/40")} key={player.playerId}>
+                <details className="group" open={player.playerId === highlightedPlayerId || undefined}>
                   <summary
+                    ref={player.playerId === highlightedPlayerId ? selectedSummary : undefined}
                     aria-label={`Estadísticas de ${player.playerName}: puesto ${rank}, ${formatRendimiento(player.currentRating)} puntos, ${matchesLabel}, ${figuresLabel}${player.isInjured ? ", lesionado" : player.isAbsent ? ", inactivo" : ""}`}
                     className={cn(MOBILE_COLUMNS, "min-h-[52px] cursor-pointer list-none py-2 text-center text-sm tabular-nums hover:bg-slate-800/40 group-open:bg-slate-800/40 [&::-webkit-details-marker]:hidden")}
                   >
@@ -334,8 +368,8 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
                       {rank}
                     </span>
                     <span className="flex min-w-0 items-center gap-1.5 text-left min-[370px]:gap-2">
-                      <PlayerAvatar className="max-h-7 max-w-7 min-[370px]:max-h-8 min-[370px]:max-w-8" hasPhoto={player.photoPath === undefined ? undefined : Boolean(player.photoPath)} name={player.playerName} photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} size="sm" />
-                      <span className="min-w-0 break-words font-semibold text-foreground">{player.playerName}</span>
+                      <PlayerAvatar className="hidden max-h-7 max-w-7 min-[370px]:block min-[400px]:max-h-8 min-[400px]:max-w-8" hasPhoto={player.photoPath === undefined ? undefined : Boolean(player.photoPath)} name={player.playerName} photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} size="sm" />
+                      <span className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]">{player.playerName}</span>
                     </span>
                     <span className="text-slate-200">{player.matchesPlayed}</span>
                     <span className="text-slate-200">{figures}</span>
@@ -346,6 +380,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
                     {activityAlert ? <span className="col-span-full text-left"><PlayerActivity player={player} /></span> : null}
                   </summary>
                   <div className="space-y-3 rounded-lg bg-slate-950 p-3 pb-4">
+                    {player.playerId === highlightedPlayerId ? selectionNote : null}
                     {!activityAlert ? <PlayerActivity player={player} /> : null}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold text-slate-300">Últimos 5</p>
@@ -361,6 +396,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
                       ))}
                     </dl>
                     {player.photoPath !== null ? <PlayerPhotoModalTrigger avatarSize="sm" hasPhoto={player.photoPath === undefined ? undefined : Boolean(player.photoPath)} photoUpdatedAt={player.photoUpdatedAt} playerId={player.playerId} playerName={player.playerName} showPhotoLabel /> : null}
+                    {profileLink(player)}
                   </div>
                 </details>
               </article>
@@ -420,7 +456,7 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
             {sortedPlayers.map((player) => {
               const rank = player.currentRank;
               return (
-                <tr className="transition-colors hover:bg-slate-800/75" key={player.playerId}>
+                <tr ref={player.playerId === highlightedPlayerId ? selectedRow : undefined} className={cn("transition-colors hover:bg-slate-800/75", player.playerId === highlightedPlayerId && "bg-emerald-950/60")} key={player.playerId}>
                   <TD className="px-3 py-2.5">
                     <span
                       className={cn(
@@ -446,6 +482,8 @@ export function RankingTableQuery({ organizationId, initialPlayers, initialMatch
                         <PlayerActivity player={player} />
                       </>
                     )}
+                    {profileLink(player)}
+                    {player.playerId === highlightedPlayerId ? selectionNote : null}
                   </TD>
                   <TD className="px-3 py-2.5 text-base font-semibold text-emerald-300">
                     {formatRendimiento(player.currentRating)}

@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MatchActivityCalendar } from "@/components/matches/match-activity-calendar";
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 
 const matches = [
   { id: "august", scheduledAt: "2026-08-31T21:00:00.000Z", modality: "6v6" },
@@ -11,8 +13,10 @@ const matches = [
   { id: "latest", scheduledAt: "2026-09-14T20:00:00.000Z", modality: "7v7" }
 ];
 
+beforeEach(() => window.history.replaceState(null, "", "/matches?org=la-banda&season=all&page=3&view=calendar"));
+
 function mountCalendar(overrides: Partial<React.ComponentProps<typeof MatchActivityCalendar>> = {}) {
-  render(<MatchActivityCalendar matches={matches} organizationSlug="la-banda" season="all" today="2026-09-17" historyPage={3} {...overrides} />);
+  return render(<MatchActivityCalendar matches={matches} organizationSlug="la-banda" season="all" today="2026-09-17" historyPage={3} {...overrides} />);
 }
 
 function metric(label: string) {
@@ -50,9 +54,24 @@ describe("MatchActivityCalendar", () => {
 
     expect(screen.getByRole("button", { name: "7 de septiembre de 2026: 2 partidos" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "14 de septiembre de 2026: 1 partido" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("link", { name: /5v5.*00:30 hs.*Ver partido/ })).toHaveAttribute("href", "/matches/early?org=la-banda&season=all&page=3&view=calendar");
-    expect(screen.getByRole("link", { name: /6v6.*21:00 hs.*Ver partido/ })).toHaveAttribute("href", "/matches/late?org=la-banda&season=all&page=3&view=calendar");
+    expect(screen.getByRole("link", { name: /5v5.*00:30 hs.*Ver partido/ })).toHaveAttribute("href", "/matches/early?org=la-banda&season=all&page=3&view=calendar&from=2026-08-31&to=2026-09-17&month=2026-09&day=2026-09-07");
+    expect(screen.getByRole("link", { name: /6v6.*21:00 hs.*Ver partido/ })).toHaveAttribute("href", "/matches/late?org=la-banda&season=all&page=3&view=calendar&from=2026-08-31&to=2026-09-17&month=2026-09&day=2026-09-07");
     expect(screen.getAllByRole("link", { name: /Ver partido/ })).toHaveLength(2);
+  });
+
+  it("restaura la fecha y el intervalo personalizado después de abrir un partido", async () => {
+    const calendar = mountCalendar();
+    fireEvent.change(screen.getByLabelText("Hasta"), { target: { value: "2026-09-10" } });
+    await userEvent.click(screen.getByRole("button", { name: "Mes anterior" }));
+    await userEvent.click(screen.getByRole("button", { name: /31 de agosto/ }));
+    expect(window.location.search).toBe("?org=la-banda&season=all&page=3&view=calendar&from=2026-08-31&to=2026-09-10&month=2026-08&day=2026-08-31");
+    expect(screen.getByRole("link", { name: /Ver partido/ })).toHaveAttribute("href", "/matches/august" + window.location.search);
+    calendar.unmount();
+    mountCalendar();
+    expect(screen.getByLabelText("Hasta")).toHaveValue("2026-09-10");
+    expect(screen.getByLabelText("Ir al mes")).toHaveValue("2026-08");
+    expect(screen.getByRole("button", { name: /31 de agosto/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: /21:00 hs.*Ver partido/ })).toBeVisible();
   });
 
   it("actualiza calendario y estadísticas al acotar las fechas, incluido un solo día", () => {
@@ -142,7 +161,7 @@ describe("MatchActivityCalendar", () => {
 
     fireEvent.change(screen.getByLabelText("Ir al mes"), { target: { value: "2026-03" } });
     await userEvent.click(screen.getByRole("button", { name: "17 de marzo de 2026: 1 partido" }));
-    expect(screen.getByRole("link", { name: /5v5.*00:30 hs.*Ver partido/ })).toHaveAttribute("href", "/matches/first?org=la-banda&season=00000000-0000-4000-8000-000000000001&page=3&view=calendar");
+    expect(screen.getByRole("link", { name: /5v5.*00:30 hs.*Ver partido/ })).toHaveAttribute("href", "/matches/first?org=la-banda&season=00000000-0000-4000-8000-000000000001&page=3&view=calendar&from=2026-03-17&to=2026-09-17&month=2026-03&day=2026-03-17");
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-03-16" } });
     expect(screen.getByRole("alert")).toHaveTextContent("El período disponible empieza el 17 de marzo de 2026");
   });

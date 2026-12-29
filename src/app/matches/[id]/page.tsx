@@ -12,7 +12,7 @@ import { OrganizationPublicNav } from "@/components/layout/organization-public-n
 import { MatchDateTime } from "@/components/matches/match-date-time";
 import { MatchSubstitutesList } from "@/components/matches/match-substitutes-list";
 import { formatMatchDateTime } from "@/lib/match-datetime";
-import { buildMatchHistoryHref, parseMatchHistoryPage, parseMatchHistorySeason } from "@/lib/match-history-navigation";
+import { buildMatchHistoryHref, parseMatchCalendar, parseMatchHistoryPage, parseMatchHistorySeason, type MatchCalendarQuery } from "@/lib/match-history-navigation";
 import { withShareTracking } from "@/lib/growth";
 import { withOrgQuery } from "@/lib/org";
 import { buildAbsolutePublicUrl } from "@/lib/public-url";
@@ -52,7 +52,7 @@ export default async function MatchDetailPage({
   searchParams
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ org?: string; season?: string; page?: string; view?: string }>;
+  searchParams: Promise<{ org?: string; season?: string; page?: string; view?: string } & MatchCalendarQuery>;
 }) {
   const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
   const details = await getMatchDetails(id, resolvedSearchParams.org);
@@ -62,6 +62,14 @@ export default async function MatchDetailPage({
     ? (await getViewerAdminOrganizations().catch(() => [])).find(group => group.id === details.match.organization_id)
     : undefined;
   const groupKey = details.organization?.slug ?? resolvedSearchParams.org ?? details.match.organization_id;
+  const calendar = resolvedSearchParams.view === "calendar" ? parseMatchCalendar(resolvedSearchParams) : undefined;
+  const historyHref = buildMatchHistoryHref({
+    organizationSlug: groupKey,
+    season: resolvedSearchParams.season,
+    page: parseMatchHistoryPage(resolvedSearchParams.page),
+    view: resolvedSearchParams.view,
+    calendar
+  });
   const publicMatchPath = withOrgQuery(`/matches/${id}`, groupKey);
   const publicMatchUrl = buildAbsolutePublicUrl(withShareTracking(publicMatchPath, "match"));
   const teamLabels = resolveMatchTeamLabels(details.match);
@@ -84,12 +92,7 @@ export default async function MatchDetailPage({
   return (
     <div className="space-y-4">
       {groupKey ? <ActivePublicGroup name={details.organization?.name} slug={groupKey} /> : null}
-      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline" href={buildMatchHistoryHref({
-        organizationSlug: groupKey,
-        season: resolvedSearchParams.season,
-        page: parseMatchHistoryPage(resolvedSearchParams.page),
-        view: resolvedSearchParams.view
-      })}>
+      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 hover:underline" scroll={calendar?.day ? false : undefined} href={calendar?.day ? `${historyHref}#partidos-del-dia` : historyHref}>
         {resolvedSearchParams.view === "calendar" ? "Volver al calendario" : "Volver al historial"}
       </Link>
       {groupKey ? <OrganizationPublicNav className="lg:hidden" currentPath="/matches" organizationKey={groupKey} season={parseMatchHistorySeason(resolvedSearchParams.season)} /> : null}
@@ -100,6 +103,7 @@ export default async function MatchDetailPage({
               <h1 className="text-xl font-bold text-slate-100 sm:text-2xl">{details.result ? "Resultado del partido" : "Detalle del partido"}</h1>
               <MatchStatusBadge status={details.match.status} />
             </div>
+            {details.organization?.name ? <p className="mt-1 text-sm font-semibold text-emerald-200 [overflow-wrap:anywhere]">{details.organization.name}</p> : null}
             <p className="mt-2 text-sm text-slate-400"><MatchDateTime value={details.match.scheduled_at} /> · {details.match.modality}</p>
             {details.match.location ? <p className="mt-1 text-sm text-slate-400">{details.match.location}</p> : null}
           </div>

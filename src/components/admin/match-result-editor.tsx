@@ -430,13 +430,13 @@ export function MatchResultEditor({
       <details open={existingParticipants.some((participant) => participant.isSubstitute) ? true : undefined} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
         <summary className="flex cursor-pointer list-none flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <span>
-            <span className="block text-sm font-semibold text-slate-100">Formacion final</span>
+            <span className="block text-sm font-semibold text-slate-100">Formación final</span>
             <span className="mt-1 block text-xs text-slate-400">
-              {enableScorers ? "Asigná a cada suplente el equipo en el que jugó. Quienes no jugaron no reciben puntos por el resultado." : "Cambia equipos, marca quien no asistio y aplica penalizacion solo si corresponde."} {teamALabel}: {teamACount} | {teamBLabel}: {teamBCount}
+              {enableScorers ? "Asigná a cada suplente el equipo en el que jugó. Quienes no jugaron no reciben puntos por el resultado." : "Cambiá equipos, marcá quién faltó y aplicá una penalización solo si corresponde."} {teamALabel}: {teamACount} | {teamBLabel}: {teamBCount}
             </span>
           </span>
           <span className="inline-flex w-fit items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-100">
-            Editar formacion
+            Editar formación
           </span>
         </summary>
         <div className="mt-3 space-y-2">
@@ -539,7 +539,7 @@ export function MatchResultEditor({
           <span>
             <span className="block text-sm font-semibold text-slate-100">Invitados y reemplazos</span>
             <span className="mt-1 block text-xs text-slate-400">
-              Usa reemplazos para jugadores del grupo que entraron al partido; usa invitados para personas que no estan cargadas.
+              Usá reemplazos para jugadores del grupo e invitados para quienes todavía no están en el plantel.
             </span>
           </span>
           <span className="inline-flex w-fit items-center justify-center rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold text-slate-100">
@@ -550,7 +550,7 @@ export function MatchResultEditor({
         <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
         <p className="text-sm font-semibold text-slate-100">Reemplazos de plantilla</p>
         <p className="mt-1 text-xs text-slate-400">
-          Agrega jugadores ya cargados en el grupo que reemplazaron a alguien en la formacion confirmada.
+          Agregá a los jugadores del grupo que reemplazaron a alguien de la formación confirmada.
         </p>
         <div className="mt-3 grid gap-2 md:grid-cols-[1fr_130px_auto]">
           <Select

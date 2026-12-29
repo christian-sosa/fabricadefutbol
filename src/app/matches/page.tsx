@@ -1,5 +1,6 @@
 import { PublicGroupGrowthCta } from "@/components/groups/public-group-growth-cta";
 import { GroupSeasonHeader } from "@/components/groups/group-season-header";
+import { isUnavailableSeason, UnavailableSeason } from "@/components/groups/season-filter-links";
 import { GroupPicker } from "@/components/groups/group-picker";
 import { MatchHistoryToolbar } from "@/components/matches/match-history-toolbar";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
@@ -64,7 +65,9 @@ export default async function MatchesPage({
       </GroupSeasonHeader>
 
       <div className="space-y-1 sm:space-y-3">
-        {calendarData && selectedOrganization ? (
+        {isUnavailableSeason(seasons, selectedSeason) ? (
+          <UnavailableSeason basePath="/matches" organizationSlug={selectedOrganization.slug} view={showCalendar ? "calendar" : undefined} />
+        ) : calendarData ? (
           <>
             <MatchHistoryToolbar
               calendar
@@ -76,7 +79,7 @@ export default async function MatchesPage({
             />
             <MatchActivityCalendar
               historyPage={selectedPage}
-              key={`${selectedOrganization.id}:${selectedSeason}`}
+              key={`${selectedOrganization.id}:${selectedSeason}:${calendarData.season?.id ?? ""}`}
               matches={calendarData.matches}
               organizationSlug={selectedOrganization.slug}
               season={selectedSeason}

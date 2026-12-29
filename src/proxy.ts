@@ -32,10 +32,19 @@ export async function proxy(request: NextRequest) {
     if (value) params.set(key, value);
   }
   const groups = searchParams.getAll("org");
+  if (pathname === "/admin" && groups.length === 0 && searchParams.getAll("preferredOrg").length === 1) {
+    const preferredOrg = searchParams.get("preferredOrg")?.trim();
+    if (preferredOrg) params.set("preferredOrg", preferredOrg);
+  }
   const destination = groups.length > 1 || (groups.length === 1 && !groups[0].trim())
     ? "/admin?view=groups"
     : pathname + (params.size ? "?" + params.toString() : "");
-  if (!user) return redirectTo(buildAdminLoginPath(destination));
+  if (!user) {
+    const next = pathname === "/admin/security"
+      ? resolveSafeNextPath(searchParams.get("next"), destination)
+      : destination;
+    return redirectTo(buildAdminLoginPath(next));
+  }
   if (pathname !== "/admin/security" && await requiresMfaVerification(supabase, user)) {
     return redirectTo(`/admin/security?next=${encodeURIComponent(destination)}`);
   }

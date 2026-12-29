@@ -163,6 +163,7 @@ describe("public current season selection", () => {
     expect((await getMatchHistoryCardsPage(ORG_ID)).matches.map((match) => match.id))
       .toEqual([`match-${legacy.id}`]);
     expect(await getMatchCalendarActivity(ORG_ID, foreign.id)).toEqual({ matches: [], season: null });
+    expect(await getPlayersWithStats(ORG_ID, { season: foreign.id })).toEqual([]);
   });
 
   it.each(["2026-04-04T03:00:00Z", "2027-01-01T02:59:59Z"])(

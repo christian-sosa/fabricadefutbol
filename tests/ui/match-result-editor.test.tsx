@@ -41,7 +41,7 @@ describe("goleadores privados y suplentes", () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<MatchResultEditor expectedVersion={0} enableScorers defaultScoreA={2} defaultScoreB={0} defaultScorers={[{ participantId: "player:player-1", goals: 2 }]} existingParticipants={existingParticipants} onSubmit={onSubmit} submitLabel="Guardar" />);
-    await user.click(screen.getByText("Editar formacion"));
+    await user.click(screen.getByText("Editar formación"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Equipo de Jugador 1" }), "OUT");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     expect(onSubmit).not.toHaveBeenCalled();
@@ -205,7 +205,7 @@ describe("MatchResultEditor", () => {
     expect(screen.getByLabelText("Goles de TEST1")).toHaveAttribute("name", "scoreA");
     expect(screen.getByLabelText("Goles de TEST2")).toHaveAttribute("name", "scoreB");
     expect(screen.getByText("TEST1 vs TEST2")).toBeInTheDocument();
-    expect(screen.getByText("Formacion final")).toBeInTheDocument();
+    expect(screen.getByText("Formación final")).toBeInTheDocument();
     expect(screen.getByText("Invitados y reemplazos")).toBeInTheDocument();
   });
 

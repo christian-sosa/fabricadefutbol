@@ -26,6 +26,34 @@ describe("recuperación de contraseña", () => {
     expect((await requestPasswordRecovery({ error: null, success: null }, form({ email: "persona@example.com" }))).error).toContain("Esperá");
     expect(factory).not.toHaveBeenCalled();
   });
+  it("mantiene la invitación en el correo, el formulario de cambio y el reingreso", async () => {
+    const next = "/invite/00000000-0000-4000-8000-000000000001";
+    const resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
+    factory.mockResolvedValue({ auth: {
+      resetPasswordForEmail, exchangeCodeForSession: async () => ({ error: null }),
+      getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }),
+      updateUser: async () => ({ error: null }), signOut: async () => ({ error: null })
+    } });
+    await requestPasswordRecovery({ error: null, success: null }, form({ email: "persona@example.com", next }));
+    const callback = new URL(resetPasswordForEmail.mock.calls[0][1].redirectTo);
+    expect(callback.origin + callback.pathname).toBe("https://fdf.example/auth/recovery");
+    expect(callback.searchParams.get("next")).toBe(next);
+    callback.searchParams.set("code", "code");
+    const response = await GET(new NextRequest(callback));
+    const reset = new URL(response.headers.get("location")!);
+    expect(reset.pathname).toBe("/admin/reset-password");
+    expect(reset.searchParams.get("next")).toBe(next);
+    const values = form({ password: "new-password", confirmPassword: "new-password", next: reset.searchParams.get("next")! });
+    await expect(updateRecoveredPassword({ error: null }, values)).rejects.toThrow(
+      `redirect:/admin/login?reset=1&next=${encodeURIComponent(next)}`
+    );
+  });
+  it("permite pedir otro enlace para el mismo destino cuando el anterior venció", async () => {
+    factory.mockResolvedValue({ auth: { exchangeCodeForSession: async () => ({ error: { message: "expired" } }) } });
+    const next = "/admin/players?org=viernes&view=new";
+    const response = await GET(new NextRequest(`https://fdf.example/auth/recovery?code=used&next=${encodeURIComponent(next)}`));
+    expect(response.headers.get("location")).toBe(`https://fdf.example/admin/forgot-password?error=expired&next=${encodeURIComponent(next)}`);
+  });
   it("rechaza un enlace usado y no permite redirecciones elegidas por el visitante", async () => {
     factory.mockResolvedValue({ auth: { exchangeCodeForSession: vi.fn(async () => ({ error: { message: "expired" } })) } });
     const response = await GET(new NextRequest("https://fdf.example/auth/recovery?code=used&next=https://evil.example"));

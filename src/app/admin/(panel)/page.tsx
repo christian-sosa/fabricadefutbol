@@ -175,11 +175,17 @@ function AdminOnboardingCard({
 export default async function AdminDashboardPage({
   searchParams
 }: {
-  searchParams: Promise<{ org?: string; view?: string; error?: string; checkout?: string; success?: string; modality?: string }>;
+  searchParams: Promise<{ org?: string; preferredOrg?: string; view?: string; error?: string; checkout?: string; success?: string; modality?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
   const showGroupsDirectory = resolvedSearchParams.view === "groups";
   const { admin, organizations } = await getAdminOrganizationContext(resolvedSearchParams.org);
+
+  // El grupo de origen público orienta el ingreso, pero no implica acceso a ese grupo.
+  if (!showGroupsDirectory && resolvedSearchParams.org == null && resolvedSearchParams.preferredOrg) {
+    const preferred = findOrganizationByKey(organizations, resolvedSearchParams.preferredOrg);
+    if (preferred) redirect(withOrgQuery("/admin", preferred.slug));
+  }
 
   const [creationAccess, archivedOrganizations] = await Promise.all([
     getAdminOrganizationCreationAccess(admin),

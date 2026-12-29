@@ -88,10 +88,16 @@ test("historial recupera conexión, reintenta la página correcta y conserva nav
   await expect(page.getByText("Figura: Figura de prueba 1", { exact: true })).toBeVisible();
   await expect(page.getByRole("group", { name: "Verdes 3, Azules 2", exact: true }).first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Siguiente", exact: true }).click();
+  const next = page.getByRole("button", { name: "Siguiente", exact: true });
+  await next.scrollIntoViewIfNeeded();
+  const beforePagination = await page.evaluate(() => window.scrollY);
+  await next.click();
   await expectHistoryPage(page, 2);
   await expect(page.getByRole("main").getByRole("alert")).toContainText("No pudimos cargar los datos");
   await expect(page.getByText("Página 2", { exact: true })).toBeVisible();
+  const retry = page.getByRole("button", { name: "Reintentar", exact: true });
+  await expect(retry).toBeFocused();
+  await expect(retry).toBeInViewport();
   await expect(page.getByText("Figura: Figura de prueba 1", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Siguiente", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Anterior", exact: true })).toBeEnabled();
@@ -99,8 +105,11 @@ test("historial recupera conexión, reintenta la página correcta y conserva nav
   expect(failedPageTwoAttempts).toBeGreaterThan(0);
 
   failPageTwo = false;
-  await page.getByRole("button", { name: "Reintentar", exact: true }).click();
-  await expect(page.getByText("Página 2 de 3 · 21 partidos", { exact: true })).toBeVisible();
+  await retry.click();
+  const pageTwo = page.getByText("Página 2 de 3 · 21 partidos", { exact: true });
+  await expect(pageTwo).toBeFocused();
+  await expect(pageTwo).toBeInViewport();
+  await expect(pageTwo).toHaveAttribute("aria-live", "polite");
   expect(requestedPages.filter((value) => value === 2)).toHaveLength(failedPageTwoAttempts + 1);
   expect(requestedPages).not.toContain(3);
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
@@ -123,6 +132,7 @@ test("historial recupera conexión, reintenta la página correcta y conserva nav
   await page.goBack();
   await expectHistoryPage(page, 1);
   await expect(page.getByText("Página 1 de 3 · 21 partidos", { exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate((before) => Math.abs(window.scrollY - before), beforePagination)).toBeLessThanOrEqual(5);
   await page.goForward();
   await expectHistoryPage(page, 2);
   await expect(page.getByText("Página 2 de 3 · 21 partidos", { exact: true })).toBeVisible();

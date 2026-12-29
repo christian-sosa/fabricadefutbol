@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { withAuthNext } from "@/lib/auth/redirects";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function updateRecoveredPassword(_: { error: string | null }, formData: FormData): Promise<{ error: string | null }> {
@@ -14,5 +15,5 @@ export async function updateRecoveredPassword(_: { error: string | null }, formD
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { error: "No se pudo actualizar. Usá una contraseña diferente y volvé a intentar." };
   await supabase.auth.signOut({ scope: "global" });
-  redirect("/admin/login?reset=1");
+  redirect(withAuthNext("/admin/login?reset=1", formData.get("next")));
 }

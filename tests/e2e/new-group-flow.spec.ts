@@ -11,6 +11,17 @@ test("crea grupo y plantel desde la UI; dos clientes compiten por el mismo resul
   const group = await disposableAdmin.createGroupWithUi(page);
 
   await expect(page.getByRole("heading", { name: "Cargá jugadores", exact: true })).toBeVisible();
+  const viewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const sections = page.getByRole("navigation", { name: "Administración del grupo" }).getByRole("link");
+  await expect(sections).toHaveCount(6);
+  for (const section of await sections.all()) {
+    const box = await section.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+  await page.setViewportSize(viewport);
   await page.goto(`/admin/new?org=${group.slug}`);
   await expect(page.getByRole("button", { name: "Crear grupo", exact: true })).toBeDisabled();
   await expect(page.getByRole("link", { name: "Solicitar otro grupo", exact: true })).toBeVisible();

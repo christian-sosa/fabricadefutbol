@@ -149,9 +149,18 @@ describe("public query boundaries", () => {
     publicClient.mockReturnValue(fake.client);
     expect((await getPlayerDetails(player.id, "visible"))?.player.id).toBe(player.id);
     expect((await getMatchDetails("finished", ORG_ID))?.match.id).toBe("finished");
+    expect((await getMatchDetails("finished"))?.organization).toMatchObject({ slug: "visible", name: "Visible" });
+    expect((await getPlayerDetails(player.id))?.organization).toMatchObject({ slug: "visible", name: "Visible" });
     await fake.client.from("organizations").update({ archived_at: "2026-12-01T00:00:00Z" }).eq("id", ORG_ID);
     await expect(getPlayerDetails(player.id, "visible")).resolves.toBeNull();
     await expect(getMatchDetails("finished", ORG_ID)).resolves.toBeNull();
+  });
+
+  it("uses the selected period for the player's points and appearances", async () => {
+    publicClient.mockReturnValue(annualData().client);
+    expect((await getPlayerDetails(player.id))?.playerStats).toMatchObject({ currentRating: 1080, matchesPlayed: 1 });
+    expect((await getPlayerDetails(player.id, "visible", previous.id))?.playerStats).toMatchObject({ currentRating: 1120, matchesPlayed: 1 });
+    expect((await getPlayerDetails(player.id, "visible", "all"))?.playerStats).toMatchObject({ currentRating: 1250, matchesPlayed: 2 });
   });
 
   it("paginates the directory and season selector beyond the PostgREST row cap", async () => {
@@ -195,7 +204,7 @@ describe("public query boundaries", () => {
     expect((await getPlayersWithStats(ORG_ID, { season: "all" }))[0]).toMatchObject({ currentRating: 1250, matchesPlayed: 2, mvpCount: 2 });
     expect((await getMatchHistoryCardsPage(ORG_ID, { season: "all" })).matches).toHaveLength(2);
     expect((await getMatchHistoryCardsPage(ORG_ID, { season: previous.id })).matches.map((row) => row.id)).toEqual(["previous-match"]);
-    expect((await getPlayersWithStats(ORG_ID, { season: "missing-season" }))[0]).toMatchObject({ currentRating: 1000, matchesPlayed: 0 });
+    expect(await getPlayersWithStats(ORG_ID, { season: "missing-season" })).toEqual([]);
   });
 
   it("reads the source revision before rebuilding and sends only the authenticated CAS write", async () => {
@@ -317,6 +326,7 @@ describe("public query boundaries", () => {
   it.each([true, false])("loads public teams with the canonical option pointer=%s and only resolves legacy missing pointers", async (hasPointer) => {
     const requests: URL[] = [];
     const tables: Record<string, Record<string, unknown>[]> = {
+      organizations: [organization],
       matches: [match("next", annual.id, { confirmed_option_id: hasPointer ? "next-option" : null })],
       match_result: [{ id: "result", match_id: "next", score_a: 2, score_b: 1, winner_team: "A" }],
       team_options: [{ id: "next-option", match_id: "next" }],
@@ -335,7 +345,7 @@ describe("public query boundaries", () => {
         if (!rows) throw new Error(`Unexpected public read: ${table}`);
         const columns = url.searchParams.get("select")!;
         const projected = rows.map((row) => columns === "*" ? row : Object.fromEntries(columns.split(",").map((column) => [column, row[column]])));
-        return Response.json(table === "matches" ? projected[0] : projected);
+        return Response.json(table === "matches" || table === "organizations" ? projected[0] : projected);
       } }
     });
     publicClient.mockReturnValue(client);
@@ -346,7 +356,9 @@ describe("public query boundaries", () => {
     expect(details?.teamAPlayers).toEqual([expect.objectContaining({ id: player.id, full_name: "Jugador", photo_path: "players/current.webp", is_guest: false })]);
     expect(details?.teamBPlayers).toEqual(hasPointer ? [expect.objectContaining({ id: "guest-guest", full_name: "Invitado", is_guest: true })] : []);
     expect(requests.filter((url) => url.pathname.endsWith("/team_options"))).toHaveLength(hasPointer ? 0 : 1);
-    expect(requests).toHaveLength(hasPointer ? 6 : 5);
+    expect(details?.organization).toMatchObject({ slug: "visible", name: "Visible" });
+    expect(requests.find((url) => url.pathname.endsWith("/organizations"))?.searchParams.get("id")).toBe(`eq.${ORG_ID}`);
+    expect(requests).toHaveLength(hasPointer ? 7 : 6);
     const membersRequest = requests.find((url) => url.pathname.endsWith("/team_option_players"))!;
     expect(membersRequest.searchParams.get("team_option_id")).toBe("in.(next-option)");
     expect(requests.find((url) => url.pathname.endsWith("/public_players"))?.searchParams.get("organization_id")).toBe(`eq.${ORG_ID}`);

@@ -44,6 +44,19 @@ describe("retorno a la pantalla del organizador", () => {
     const response = await proxy(new NextRequest(origin + "/admin/players?org=uno&org=dos"));
     expect(new URL(response.headers.get("location")!).searchParams.get("next")).toBe("/admin?view=groups");
   });
+  it("al vencer la sesión durante el segundo factor permite volver a la invitación", async () => {
+    session("anonymous");
+    const invite = "/invite/00000000-0000-4000-8000-000000000001";
+    const response = await proxy(new NextRequest(origin + "/admin/security?next=" + encodeURIComponent(invite)));
+    expect(response.headers.get("location")).toBe(origin + "/admin/login?next=" + encodeURIComponent(invite));
+  });
+
+  it.each(["anonymous", "aal1"] as const)("mantiene la preferencia pública por separado con sesión %s", async (level) => {
+    session(level);
+    const target = "/admin?preferredOrg=viernes";
+    const response = await proxy(new NextRequest(origin + target));
+    expect(new URL(response.headers.get("location")!).searchParams.get("next")).toBe(target);
+  });
 
   it("entrega la sesión renovada a la página y al navegador", async () => {
     session("aal2");

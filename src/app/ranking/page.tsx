@@ -1,6 +1,7 @@
 import { GroupSeasonHeader } from "@/components/groups/group-season-header";
 import { GroupPicker } from "@/components/groups/group-picker";
 import { PublicGroupGrowthCta } from "@/components/groups/public-group-growth-cta";
+import { isUnavailableSeason, UnavailableSeason } from "@/components/groups/season-filter-links";
 import { OrganizationSwitcher } from "@/components/layout/organization-switcher";
 import { RankingTableQuery } from "@/components/ranking/ranking-table-query";
 import { parseMatchHistorySeason } from "@/lib/match-history-navigation";
@@ -23,9 +24,9 @@ export const metadata = buildPublicMetadata({
 export default async function RankingPage({
   searchParams
 }: {
-  searchParams: Promise<{ org?: string; season?: string }>;
+  searchParams: Promise<{ org?: string; season?: string; player?: string }>;
 }) {
-  const { org, season } = await searchParams;
+  const { org, season, player } = await searchParams;
   const selectedSeason = parseMatchHistorySeason(season);
   const [{ organizations, selectedOrganization }, viewerAdminOrganizations] = await Promise.all([
     resolvePublicOrganization(org),
@@ -40,6 +41,8 @@ export default async function RankingPage({
     getRankingWithMatchCount(organizationId, selectedSeason),
     getOrganizationSeasons(organizationId)
   ]);
+  const highlightedPlayer = players.find((entry) => entry.playerId === player);
+  const unavailable = isUnavailableSeason(seasons, selectedSeason);
 
   return (
     <div className="space-y-4">
@@ -54,26 +57,30 @@ export default async function RankingPage({
         />
       </GroupSeasonHeader>
 
-      <div className="space-y-1 sm:space-y-3">
-        <RankingTableQuery
-          key={organizationId}
-          initialPlayers={players}
-          initialMatchCount={matchCount}
-          organizationId={organizationId}
-          season={selectedSeason}
-          toolbar={{
-            groupName: selectedOrganization.name,
-            organizationSlug: selectedOrganization.slug,
-            baseUrl: getPublicAppUrl(),
-            seasons
-          }}
-        />
-      </div>
-
-      <details className="text-sm text-slate-400">
-        <summary className="flex min-h-11 cursor-pointer items-center">Cómo se ordena el ranking</summary>
-        <p className="max-w-3xl pb-3">Primero se ordena por puntos de rendimiento. A igualdad de puntos, por más figuras en el período elegido. La figura del partido no suma puntos.</p>
-      </details>
+      {unavailable ? (
+        <UnavailableSeason basePath="/ranking" organizationSlug={selectedOrganization.slug} />
+      ) : (
+        <div className="space-y-1 sm:space-y-3">
+          <RankingTableQuery
+            key={`${organizationId}:${highlightedPlayer?.playerId ?? ""}`}
+            highlightedPlayerId={highlightedPlayer?.playerId}
+            initialPlayers={players}
+            initialMatchCount={matchCount}
+            organizationId={organizationId}
+            season={selectedSeason}
+            toolbar={{
+              groupName: selectedOrganization.name,
+              organizationSlug: selectedOrganization.slug,
+              baseUrl: getPublicAppUrl(),
+              seasons
+            }}
+          />
+          <details className="text-sm text-slate-400">
+            <summary className="flex min-h-11 cursor-pointer items-center">Cómo se ordena el ranking</summary>
+            <p className="max-w-3xl pb-3">Primero se ordena por puntos de rendimiento. A igualdad de puntos, por más figuras en el período elegido. La figura del partido no suma puntos.</p>
+          </details>
+        </div>
+      )}
 
       <PublicGroupGrowthCta source="ranking_page" />
     </div>

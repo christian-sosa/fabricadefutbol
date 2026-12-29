@@ -33,7 +33,7 @@ describe("autores y formación final", () => {
     const user = userEvent.setup();
     const save = vi.fn().mockResolvedValue(undefined);
     render(<MatchResultEditor expectedVersion={0} enableScorers defaultScorers={[{ participantId: "player:p1", goals: 2 }]} defaultScoreA={2} defaultScoreB={0} existingParticipants={participants} onSubmit={save} submitLabel="Guardar" />);
-    await user.click(screen.getByText("Editar formacion"));
+    await user.click(screen.getByText("Editar formación"));
     await user.selectOptions(screen.getByLabelText("Equipo de Ana"), "B");
     await user.click(screen.getByRole("button", { name: "Guardar" }));
     expect(save).not.toHaveBeenCalled();

@@ -78,4 +78,9 @@ describe("LoginForm", () => {
     expect(screen.queryByRole("list", { name: "Pasos para crear tu grupo" })).not.toBeInTheDocument();
     expect(screen.getAllByDisplayValue("/invite/test-token")).toHaveLength(2);
   });
+
+  it("permite recuperar el acceso sin volver a buscar la invitación", () => {
+    render(<LoginForm nextPath="/invite/test-token" />);
+    expect(screen.getByRole("link", { name: "Olvidé mi contraseña" })).toHaveAttribute("href", "/admin/forgot-password?next=%2Finvite%2Ftest-token");
+  });
 });

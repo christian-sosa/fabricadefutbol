@@ -328,10 +328,6 @@ export async function resolvePublicOrganization(preferredOrganizationKey?: strin
   return { organizations, selectedOrganization };
 }
 
-async function resolvePublicOrganizationId(organizationKey?: string | null) {
-  return (await findActivePublicOrganization(organizationKey))?.id ?? null;
-}
-
 async function findActivePublicOrganization(organizationKey?: string | null): Promise<PublicOrganization | null> {
   const key = typeof organizationKey === "string" ? organizationKey.trim().toLowerCase() : "";
   if (!key) return null;
@@ -517,6 +513,10 @@ async function readRankingData(
       return scoped.order("scheduled_at", { ascending: purpose !== "snapshot" }).order("id").range(from, to);
     })
   ]);
+  // A new year may have no stored season yet. Only that implicit period starts at 1000.
+  if (seasonFilter.mode === "empty" && normalizeSeasonFilter(season) !== "current") {
+    return { seasonFilter, players: [], withTeams: [], seasonRatings: [], matchPlayerStats: [], activity: null, matchHistory: [] };
+  }
   const selected = matches.filter((match) => inRankingPeriod(match, seasonFilter));
   // Activity is always global. The group preview only needs the top five of this season.
   const finished = purpose === "snapshot" ? matches.filter((match) => match.status === "finished") : matches;
@@ -595,25 +595,24 @@ export async function getPlayersWithStats(organizationId: string | null, options
 }
 
 // Metadata and the page share a public read only within the same render request.
-export const getPlayerDetails = cache(async (playerId: string, organizationKey?: string | null) => {
+export const getPlayerDetails = cache(async (playerId: string, organizationKey?: string | null, season = "current") => {
   const supabase = createSupabasePublicClient();
   let query = supabase.from("public_players")
     .select("id, organization_id, full_name, current_rating, is_injured, photo_path, photo_updated_at")
     .eq("id", playerId).eq("active", true);
 
-  if (organizationKey != null) {
-    const organizationId = await resolvePublicOrganizationId(organizationKey);
-    if (!organizationId) return null;
-    query = query.eq("organization_id", organizationId);
-  }
+  const requestedGroup = organizationKey != null ? await findActivePublicOrganization(organizationKey) : null;
+  if (organizationKey != null && !requestedGroup) return null;
+  if (requestedGroup) query = query.eq("organization_id", requestedGroup.id);
 
   const { data: player, error: playerError } = await query.maybeSingle();
   if (playerError?.code === "22P02") return null;
   if (playerError) throw new Error(playerError.message);
   if (!player) return null;
 
-  const [allStats, { data: ratingHistory, error: ratingHistoryError }] = await Promise.all([
-    getPlayersWithStats(player.organization_id),
+  const [allStats, organization, { data: ratingHistory, error: ratingHistoryError }] = await Promise.all([
+    getPlayersWithStats(player.organization_id, { season }),
+    requestedGroup ?? findActivePublicOrganization(player.organization_id),
     supabase.from("rating_history")
       .select("id, match_id, rating_before, rating_after, delta, created_at")
       .eq("player_id", playerId).order("created_at", { ascending: false }).limit(12)
@@ -623,6 +622,7 @@ export const getPlayerDetails = cache(async (playerId: string, organizationKey?:
 
   return {
     player,
+    organization,
     playerStats,
     ratingHistory: ratingHistory ?? []
   };
@@ -933,9 +933,9 @@ export const getMatchDetails = cache(async (matchId: string, organizationKey?: s
     .select("id, organization_id, scheduled_at, status, modality, location, confirmed_option_id, goalkeeper_player_ids, team_a_label, team_b_label, formation_data, lineup_snapshot")
     .eq("id", matchId);
 
-  const organization = organizationKey != null ? await findActivePublicOrganization(organizationKey) : null;
-  if (organizationKey != null && !organization) return null;
-  if (organization) query = query.eq("organization_id", organization.id);
+  const requestedGroup = organizationKey != null ? await findActivePublicOrganization(organizationKey) : null;
+  if (organizationKey != null && !requestedGroup) return null;
+  if (requestedGroup) query = query.eq("organization_id", requestedGroup.id);
 
   const { data: match, error: matchError } = await query.maybeSingle();
   if (matchError?.code === "22P02") return null;
@@ -943,7 +943,8 @@ export const getMatchDetails = cache(async (matchId: string, organizationKey?: s
   if (!match) return null;
 
   const finishedLineup = match.status === "finished" ? readMatchLineupSnapshot(match.lineup_snapshot) : undefined;
-  const [withTeams, substitutesByMatch] = await Promise.all([
+  const [organization, withTeams, substitutesByMatch] = await Promise.all([
+    requestedGroup ?? findActivePublicOrganization(match.organization_id),
     fetchMatchTeams(supabase, [match], fetchMatchResultsByIds(supabase, [match.id], true)),
     fetchPublicMatchSubstitutes(supabase, supportsMatchExtras(match.modality) ? [matchId] : [], match.organization_id, finishedLineup)
   ]);

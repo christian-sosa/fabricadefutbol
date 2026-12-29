@@ -18,6 +18,18 @@ beforeEach(() => {
 });
 
 describe("public group API cache isolation", () => {
+  it("returns no standings for a season belonging to a different group", async () => {
+    const season = "aaaaaaaa-0000-4000-8000-000000002026";
+    publicClient.mockReturnValue(createFakeSupabase({
+      players: [{ id: "player", organization_id: "group", active: true, full_name: "Sofi", current_rating: 1030 }],
+      organization_seasons: [{ id: season, organization_id: "another", label: "2026", starts_at: "2026-01-01", ends_at: "2026-12-31" }]
+    }).client);
+    const response = await getStandings(new Request(`https://example.test/api/organizations/group/standings?season=${season}`),
+      { params: Promise.resolve({ organizationId: "group" }) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ organizationId: "group", standings: [], matchCount: 0 });
+  });
+
   it.each([
     ["standings", getStandings],
     ["matches", getMatches]

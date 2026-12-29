@@ -35,6 +35,7 @@ export function GroupShareActions({
   source
 }: GroupShareActionsProps) {
   if (!groupUrl && !rankingUrl) return null;
+  const compactRanking = Boolean(rankingPeriod) && !groupUrl;
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -45,11 +46,11 @@ export function GroupShareActions({
             openWhatsApp(buildRankingWhatsAppMessage({ groupName, rankingUrl, period: rankingPeriod }));
           }}
           aria-label="Compartir ranking"
-          className={rankingPeriod ? "gap-1.5 border-transparent bg-transparent px-1 text-xs text-accent sm:border-slate-700 sm:bg-card sm:px-4 sm:text-sm sm:text-slate-100" : undefined}
+          className={compactRanking ? "gap-1.5 border-transparent bg-transparent px-1 text-xs text-accent sm:border-slate-700 sm:bg-card sm:px-4 sm:text-sm sm:text-slate-100" : undefined}
           type="button"
           variant="secondary"
         >
-          {rankingPeriod ? <>
+          {compactRanking ? <>
             <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
               <circle cx="6" cy="12" r="3" /><circle cx="18" cy="5" r="3" /><circle cx="18" cy="19" r="3" />
               <path d="m8.5 10.5 7-4m-7 7 7 4" />

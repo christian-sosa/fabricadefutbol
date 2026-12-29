@@ -75,7 +75,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Suspense fallback={<div className="sticky top-0 z-30 h-[57px] border-b border-slate-800 bg-slate-950/85" />}>
             <SiteHeader initialIsAuthenticated={false} />
           </Suspense>
-          <main className="mx-auto w-full max-w-6xl px-4 py-6 md:py-8" id="contenido-principal">
+          <PrivateTelemetry speedInsightsEnabled={speedInsightsEnabled} />
+          <main className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 py-6 md:py-8 lg:scroll-mt-44" id="contenido-principal" tabIndex={-1}>
             {children}
           </main>
         </PublicGroupProvider>
@@ -85,7 +86,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}>
           <GrowthEventTracker />
         </Suspense>
-        <PrivateTelemetry speedInsightsEnabled={speedInsightsEnabled} />
       </body>
     </html>
   );

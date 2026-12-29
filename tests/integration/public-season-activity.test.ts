@@ -117,26 +117,27 @@ describe("player activity when the selected season is missing", () => {
     expect(activityByPlayer(afterRollover)).toEqual(activityByPlayer(historical));
   });
 
-  it("keeps current activity for an unknown season ID without borrowing seasonal points", async () => {
+  it("never fabricates an empty league table for an unknown season ID", async () => {
     publicClient.mockReturnValue(activityFixture().client);
 
     const existingSeason = await getPlayersWithStats(ORG_ID, { season: SEASON_ID });
-    const unknownSeason = await getPlayersWithStats(ORG_ID, { season: "missing-season" });
+    const unknownSeason = await getRankingWithMatchCount(ORG_ID, "missing-season");
 
     expect(existingSeason.find((player) => player.playerId === "player-two")).toMatchObject({
       currentRating: 1050, matchesPlayed: 1, mvpCount: 1, isAbsent: false
     });
-    expectEmptySeasonStats(unknownSeason);
-    expect(activityByPlayer(unknownSeason)).toEqual(activityByPlayer(existingSeason));
+    expect(unknownSeason).toEqual({ players: [], matchCount: 0 });
   });
 
-  it("keeps injured players exempt from inactivity across historical, current and missing seasons", async () => {
+  it("keeps injured players exempt from inactivity across historical, current and newly opened seasons", async () => {
     const fake = activityFixture();
     await fake.client.from("players").update({ is_injured: true }).in("id", ["player-one", "player-new"]);
     publicClient.mockReturnValue(fake.client);
     vi.setSystemTime(new Date("2026-11-02T15:00:00Z"));
 
-    const standings = await Promise.all(["all", "current", SEASON_ID, "missing-season"].map((season) => getPlayersWithStats(ORG_ID, { season })));
+    const standings = await Promise.all(["all", "current", SEASON_ID].map((season) => getPlayersWithStats(ORG_ID, { season })));
+    vi.setSystemTime(new Date("2027-01-01T03:00:00Z"));
+    standings.push(await getPlayersWithStats(ORG_ID, { season: "current" }));
     for (const players of standings) {
       expect(players.find((player) => player.playerId === "player-one")).toMatchObject({
         isInjured: true, isAbsent: false, lastPlayedAt: "2026-09-30T21:00:00Z", matchesSinceLastPlayed: 1
@@ -147,5 +148,6 @@ describe("player activity when the selected season is missing", () => {
     expect(standings[0].find((player) => player.playerId === "player-one")).toMatchObject({ currentRating: 1230, matchesPlayed: 1, mvpCount: 1 });
     expect(standings[1].find((player) => player.playerId === "player-one")).toMatchObject({ currentRating: 1100, matchesPlayed: 1, mvpCount: 1 });
     expectEmptySeasonStats(standings[3]);
+    expect(activityByPlayer(standings[3])).toEqual(activityByPlayer(standings[1]));
   });
 });
