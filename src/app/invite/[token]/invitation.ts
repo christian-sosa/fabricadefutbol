@@ -17,8 +17,9 @@ const unavailable = {
 
 export async function readInvitation(token: string) {
   if (!invitationToken.safeParse(token).success) return invalid;
+  const privilegedSupabase = createSupabaseAdminClient();
+  if (!privilegedSupabase) return unavailable;
   const supabase = await createSupabaseServerClient();
-  const privilegedSupabase = createSupabaseAdminClient() ?? supabase;
   const { data: invite, error } = await privilegedSupabase
     .from("organization_invites")
     .select("id, organization_id, email, expires_at")

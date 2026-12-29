@@ -480,6 +480,320 @@ async function deleteFinishedMatchWhileWaiting(controller, worker, pids) {
   console.log("PostgreSQL 17: permiso revocado durante el borrado rechazado y dos borrados concurrentes revierten los puntos una sola vez.");
 }
 
+const thirdAdmin = id(101), firstCandidate = id(102), secondCandidate = id(103), withoutProfile = id(104);
+
+async function seedAdminCandidates(controller) {
+  await privateQuery(controller, "reset role");
+  await privateQuery(controller, `insert into auth.users(id,email) values
+    ($1,'third@example.test'),($2,'first@example.test'),($3,'second@example.test'),($4,'missing@example.test')`,
+    [thirdAdmin, firstCandidate, secondCandidate, withoutProfile], "Crear identidades para probar el cupo");
+  await privateQuery(controller, `insert into app_dev.admins(id,display_name) values
+    ($1,'Third'),($2,'First'),($3,'Second')`, [thirdAdmin, firstCandidate, secondCandidate]);
+}
+
+function addAdmin(client, group, user, createdBy = owner) {
+  return privateQuery(client,
+    "insert into app_dev.organization_admins(organization_id,admin_id,created_by) values($1,$2,$3)",
+    [group, user, createdBy], "Agregar administrador al grupo sintetico");
+}
+
+async function seedAdminGroup(controller, group, { ownerRow = true } = {}) {
+  await authenticate(controller, null, "service_role");
+  await privateQuery(controller, `insert into app_dev.organizations(id,name,slug,created_by)
+    values($1,$2,$2,$3)`, [group, `synthetic-capacity-${group.slice(-3)}`, owner], "Crear grupo para el cupo");
+  if (ownerRow) await addAdmin(controller, group, owner);
+  await addAdmin(controller, group, member);
+}
+
+async function adminIds(controller, group) {
+  const members = await privateQuery(controller,
+    "select admin_id from app_dev.organization_admins where organization_id=$1 order by admin_id", [group]);
+  return members.rows.map((row) => row.admin_id);
+}
+
+async function raceAdminWrites(controller, worker, pids, { first, second, whileWaiting, rollback = false }) {
+  let pending;
+  return preserveFailureDuringCleanup(async () => {
+    await privateQuery(controller, "begin");
+    await first();
+    await privateQuery(controller, "reset role");
+    pending = observeQuery(second());
+    await waitForDatabaseLock(controller, pids.controller, pids.worker, pending);
+    if (whileWaiting) await whileWaiting();
+    await privateQuery(controller, rollback ? "rollback" : "commit");
+    return pending.promise;
+  }, async () => {
+    await rollbackThenReset(controller);
+    if (pending) await pending.promise;
+    await rollbackThenReset(worker);
+  });
+}
+
+async function directAdminCapacity(controller, worker, pids) {
+  const group = id(110);
+  await seedAdminGroup(controller, group);
+  await addAdmin(controller, group, thirdAdmin);
+  assert.deepEqual(await adminIds(controller, group), [owner, member, thirdAdmin]);
+  await authenticate(worker, null, "service_role");
+  const outcome = await raceAdminWrites(controller, worker, pids, {
+    first: async () => {
+      // With an unlocked BEFORE trigger, the FK check waits here only AFTER
+      // counting three admins. A correct trigger locks before counting.
+      await privateQuery(controller, "select id from app_dev.organizations where id=$1 for update", [group]);
+      await addAdmin(controller, group, firstCandidate);
+    },
+    second: () => addAdmin(worker, group, secondCandidate)
+  });
+  const members = await adminIds(controller, group);
+  assert.equal(members.length, 4, "Dos altas concurrentes no pueden confirmar un quinto administrador.");
+  assert.deepEqual(members, [owner, member, thirdAdmin, firstCandidate]);
+  assert.equal(outcome.ok, false, "El segundo administrador debe recibir un rechazo de cupo.");
+  assert.equal(outcome.error.code, "23514");
+  console.log("PostgreSQL 17: dos altas directas de administradores respetan el ultimo cupo.");
+}
+
+function invitationPair(group, start) {
+  return [
+    { group, invite: id(start), token: id(start + 1), email: "first@example.test", user: firstCandidate },
+    { group, invite: id(start + 2), token: id(start + 3), email: "second@example.test", user: secondCandidate }
+  ];
+}
+
+function sendInvite(client, { group, invite, token, email }) {
+  return privateQuery(client, `insert into app_dev.organization_invites(id,organization_id,invite_token,email,invited_by)
+    values($1,$2,$3,$4,auth.uid())`, [invite, group, token, email], "Reservar un lugar para la invitacion");
+}
+
+async function acceptInvite(client, { group, invite, token, user }) {
+  const result = await privateQuery(client, `select app_dev.accept_organization_invite(
+    p_organization_id=>$1,p_invite_id=>$2,p_invite_token=>$3,p_user_id=>$4) as status`,
+    [group, invite, token, user], "Aceptar invitacion sintetica");
+  return result.rows[0].status;
+}
+
+async function assertInvite(client, { group, invite, token }, status, acceptedBy = null) {
+  const result = await privateQuery(client, `select status,accepted_by,accepted_at is not null as dated
+    from app_dev.organization_invites where organization_id=$1 and id=$2 and invite_token=$3`,
+    [group, invite, token], "Verificar estado de la invitacion original");
+  assert.deepEqual(result.rows, [{ status, accepted_by: acceptedBy, dated: status === "accepted" }]);
+}
+
+async function reserveLastAdminSlot(controller, worker, pids) {
+  const group = id(111);
+  const [first, second] = invitationPair(group, 120);
+  // The creator is still an admin in historical groups lacking a membership row.
+  await seedAdminGroup(controller, group, { ownerRow: false });
+  await addAdmin(controller, group, thirdAdmin);
+  await authenticate(controller, owner);
+  await authenticate(worker, member);
+  const outcome = await raceAdminWrites(controller, worker, pids, {
+    first: () => sendInvite(controller, first),
+    second: () => sendInvite(worker, second)
+  });
+  assert.equal(outcome.ok, false, "Dos invitaciones simultaneas no pueden reservar la ultima plaza.");
+  assert.equal(outcome.error.code, "23514");
+  await assertInvite(controller, first, "pending");
+  await authenticate(controller, owner);
+  await privateQuery(controller, "update app_dev.organization_invites set status='revoked' where id=$1", [first.invite]);
+  await sendInvite(controller, second);
+  await authenticate(controller, null, "service_role");
+  assert.equal(await acceptInvite(controller, first), "unavailable");
+  await assertInvite(controller, first, "revoked");
+  await privateQuery(controller, "update app_dev.organization_invites set expires_at=now()-interval '1 day' where id=$1",
+    [second.invite]);
+  assert.equal(await acceptInvite(controller, second), "expired");
+  await assertInvite(controller, second, "pending");
+  await authenticate(controller, member);
+  const [replacement] = invitationPair(group, 124);
+  await sendInvite(controller, replacement);
+  await assertInvite(controller, replacement, "pending");
+  await privateQuery(controller, "reset role");
+  assert.deepEqual(await adminIds(controller, group), [member, thirdAdmin]);
+  console.log("PostgreSQL 17: una reserva para el ultimo lugar, liberacion por revocacion o vencimiento y creador sin fila verificados.");
+}
+
+async function directAdminAfterReservation(controller, worker, pids) {
+  const group = id(117);
+  const [invite] = invitationPair(group, 180);
+  await seedAdminGroup(controller, group);
+  await addAdmin(controller, group, thirdAdmin);
+  await authenticate(controller, owner);
+  await authenticate(worker, member);
+  const direct = () => addAdmin(worker, group, secondCandidate, member);
+  const outcome = await raceAdminWrites(controller, worker, pids, {
+    first: () => sendInvite(controller, invite),
+    second: direct
+  });
+  assert.equal(outcome.ok, false, "Un alta directa de otro administrador debe respetar la reserva concurrente.");
+  assert.equal(outcome.error.code, "23514");
+  await assertInvite(controller, invite, "pending");
+  assert.deepEqual(await adminIds(controller, group), [owner, member, thirdAdmin]);
+
+  await authenticate(controller, owner);
+  await privateQuery(controller, "update app_dev.organization_invites set status='revoked' where id=$1", [invite.invite]);
+  await authenticate(worker, member);
+  await direct();
+  await assertInvite(controller, invite, "revoked");
+  assert.deepEqual(await adminIds(controller, group), [owner, member, thirdAdmin, secondCandidate]);
+  console.log("PostgreSQL 17: el alta directa por un administrador autorizado respeta la reserva hasta su revocacion.");
+}
+
+async function revokeBeforeInvite(controller, worker, pids) {
+  const group = id(116);
+  const [invite] = invitationPair(group, 170);
+  await seedAdminGroup(controller, group);
+  await addAdmin(controller, group, thirdAdmin);
+  await authenticate(worker, thirdAdmin);
+  assert.equal((await privateQuery(worker, "select app_dev.can_write_org($1) as allowed", [group])).rows[0].allowed, true);
+  const outcome = await raceAdminWrites(controller, worker, pids, {
+    first: () => privateQuery(controller, "select id from app_dev.organizations where id=$1 for update", [group]),
+    second: () => sendInvite(worker, invite),
+    whileWaiting: async () => {
+      await authenticate(controller, owner);
+      const removed = await privateQuery(controller,
+        "delete from app_dev.organization_admins where organization_id=$1 and admin_id=$2", [group, thirdAdmin]);
+      assert.equal(removed.rowCount, 1);
+    }
+  });
+  assert.deepEqual(await adminIds(controller, group), [owner, member]);
+  assert.equal(outcome.ok, false, "No se puede invitar tras una revocacion confirmada durante la espera.");
+  assert.equal(outcome.error.code, "42501");
+  assert.equal((await privateQuery(controller, "select id from app_dev.organization_invites where organization_id=$1",
+    [group])).rowCount, 0, "La revocacion debe dejar libre el cupo sin reservar invitaciones.");
+  console.log("PostgreSQL 17: revocacion mientras se espera para invitar rechazada sin reservar un cupo.");
+}
+
+async function acceptLastAdminSlot(controller, worker, pids, { rollback }) {
+  const group = id(rollback ? 113 : 112);
+  const [first, second] = invitationPair(group, rollback ? 140 : 130);
+  await seedAdminGroup(controller, group);
+  await authenticate(controller, owner);
+  await sendInvite(controller, first);
+  await sendInvite(controller, second);
+  // Emulate legacy overbooking without disabling policies or triggers.
+  await authenticate(controller, null, "service_role");
+  await addAdmin(controller, group, thirdAdmin);
+  assert.deepEqual(await adminIds(controller, group), [owner, member, thirdAdmin]);
+  await authenticate(worker, null, "service_role");
+  const outcome = await raceAdminWrites(controller, worker, pids, {
+    first: async () => assert.equal(await acceptInvite(controller, first), "accepted"),
+    second: () => acceptInvite(worker, second),
+    rollback
+  });
+  if (!outcome.ok) throw outcome.error;
+  assert.equal(outcome.result, rollback ? "accepted" : "full");
+  const [winner, pending] = rollback ? [second, first] : [first, second];
+  await assertInvite(controller, winner, "accepted", winner.user);
+  await assertInvite(controller, pending, "pending");
+  assert.deepEqual(await adminIds(controller, group), [owner, member, thirdAdmin, winner.user]);
+  await authenticate(worker, null, "service_role");
+  assert.equal(await acceptInvite(worker, winner), "unavailable");
+  // Removing the creator's membership does not free their seat.
+  await authenticate(controller, null, "service_role");
+  const remove = async (user) => {
+    const deleted = await privateQuery(controller,
+      "delete from app_dev.organization_admins where organization_id=$1 and admin_id=$2", [group, user]);
+    assert.equal(deleted.rowCount, 1);
+  };
+  await remove(owner);
+  await assert.rejects(addAdmin(controller, group, pending.user), { code: "23514" });
+  assert.equal(await acceptInvite(worker, pending), "full");
+  await assertInvite(controller, pending, "pending");
+  await remove(member);
+  // A double tap while retrying the same pending link must yield just one
+  // success. A second "accepted" would also emit a second audit event.
+  const retry = await raceAdminWrites(controller, worker, pids, {
+    first: async () => assert.equal(await acceptInvite(controller, pending), "accepted"),
+    second: () => acceptInvite(worker, pending)
+  });
+  if (!retry.ok) throw retry.error;
+  assert.equal(retry.result, "unavailable", "Una misma invitacion solo puede confirmarse una vez.");
+  await assertInvite(controller, pending, "accepted", pending.user);
+  await assertInvite(controller, winner, "accepted", winner.user);
+  assert.deepEqual(await adminIds(controller, group), [thirdAdmin, firstCandidate, secondCandidate]);
+  console.log(`PostgreSQL 17: aceptaciones concurrentes tras ${rollback ? "rollback" : "commit"}, enlace pendiente y doble reintento simultaneo verificados.`);
+}
+
+async function inviteForExistingAdmin(controller, worker) {
+  const group = id(118);
+  const [invite] = invitationPair(group, 190);
+  await seedAdminGroup(controller, group);
+  await authenticate(controller, owner);
+  await sendInvite(controller, invite);
+  await authenticate(controller, null, "service_role");
+  await addAdmin(controller, group, thirdAdmin);
+  await addAdmin(controller, group, invite.user);
+  const roster = async () => (await privateQuery(controller, `select id,admin_id,created_by
+    from app_dev.organization_admins where organization_id=$1 order by admin_id`, [group])).rows;
+  const before = await roster();
+  assert.deepEqual(before.map((row) => row.admin_id), [owner, member, thirdAdmin, invite.user]);
+  await authenticate(worker, null, "service_role");
+  assert.equal(await acceptInvite(worker, invite), "accepted");
+  await assertInvite(controller, invite, "accepted", invite.user);
+  assert.equal(await acceptInvite(worker, invite), "unavailable");
+  assert.deepEqual(await roster(), before, "Aceptar no duplica ni reemplaza la membresia existente en el grupo lleno.");
+  console.log("PostgreSQL 17: invitacion pendiente de un administrador ya activo aceptada sin duplicar ni reemplazar.");
+}
+
+async function rejectMembershipWrite(controller, worker, invite) {
+  // A missing profile can fail the accepted_by FK during the invitation UPDATE.
+  // Force an error specifically at the subsequent membership INSERT as well.
+  await preserveFailureDuringCleanup(async () => {
+    await privateQuery(controller, "reset role; begin");
+    await privateQuery(controller, `alter table app_dev.organization_admins
+      add constraint synthetic_block_membership check (false) not valid`,
+      [], "Forzar el rechazo de nuevas membresias en la transaccion sintetica");
+    await authenticate(controller, null, "service_role");
+    await privateQuery(controller, "savepoint before_acceptance");
+    await assert.rejects(acceptInvite(controller, invite), { code: "23514" });
+    await privateQuery(controller, "rollback to savepoint before_acceptance");
+    await assertInvite(controller, invite, "pending");
+    assert.deepEqual(await adminIds(controller, invite.group), [owner, member]);
+  }, () => rollbackThenReset(controller));
+  // With the temporary constraint rolled back the very same link must work.
+  assert.equal(await acceptInvite(worker, invite), "accepted");
+  await assertInvite(worker, invite, "accepted", invite.user);
+  assert.deepEqual(await adminIds(worker, invite.group), [owner, member, invite.user]);
+}
+
+async function inviteAccessChecks(controller, worker) {
+  const group = id(114), other = id(115);
+  const [valid, candidate] = invitationPair(group, 150);
+  const missing = { ...candidate, email: "missing@example.test", user: withoutProfile };
+  await seedAdminGroup(controller, other);
+  await seedAdminGroup(controller, group);
+  await authenticate(controller, owner);
+  await sendInvite(controller, valid);
+  await privateQuery(worker, "reset role; set role anon");
+  await assert.rejects(acceptInvite(worker, valid), { code: "42501" });
+  await authenticate(worker, firstCandidate);
+  await assert.rejects(acceptInvite(worker, valid), { code: "42501" });
+  // The invited user has a real pending invitation and a spare place. They
+  // still cannot bypass acceptance by inserting their own membership.
+  await assert.rejects(addAdmin(worker, group, firstCandidate, firstCandidate), { code: "42501" });
+  await sendInvite(controller, missing);
+  await authenticate(worker, null, "service_role");
+  assert.equal(await acceptInvite(worker, { ...valid, group: other }), "unavailable");
+  assert.equal(await acceptInvite(worker, { ...valid, token: missing.token }), "unavailable");
+  assert.equal(await acceptInvite(worker, { ...valid, user: secondCandidate }), "email_mismatch");
+  await assert.rejects(acceptInvite(worker, missing), { code: "23503" });
+  await assertInvite(worker, missing, "pending");
+  await assertInvite(worker, valid, "pending");
+  await privateQuery(worker, "update app_dev.organizations set archived_at=now() where id=$1", [group]);
+  assert.equal(await acceptInvite(worker, valid), "archived");
+  await assertInvite(worker, valid, "pending");
+  assert.deepEqual(await adminIds(worker, group), [owner, member]);
+  assert.deepEqual(await adminIds(worker, other), [owner, member]);
+
+  const [retry] = invitationPair(other, 160);
+  await sendInvite(controller, retry);
+  await rejectMembershipWrite(controller, worker, retry);
+  await assertInvite(worker, valid, "pending");
+  assert.deepEqual(await adminIds(worker, group), [owner, member]);
+  await privateQuery(worker, "reset role");
+  console.log("PostgreSQL 17: permisos, identidad de Auth, token, grupo, archivo y rollback por perfil faltante o INSERT rechazado verificados.");
+}
+
 async function runSyntheticScenario(config, sources, failAfterSchema) {
   const controller = new pg.Client(config), worker = new pg.Client(config);
   let ownedResourcesCreated = false, controllerConnected = false, workerConnected = false;
@@ -512,6 +826,15 @@ async function runSyntheticScenario(config, sources, failAfterSchema) {
       worker: (await privateQuery(worker, "select pg_backend_pid() as pid")).rows[0].pid
     };
     assert.notEqual(pids.controller, pids.worker, "Las carreras requieren dos conexiones PostgreSQL independientes.");
+    await seedAdminCandidates(controller);
+    await directAdminCapacity(controller, worker, pids);
+    await reserveLastAdminSlot(controller, worker, pids);
+    await directAdminAfterReservation(controller, worker, pids);
+    await revokeBeforeInvite(controller, worker, pids);
+    await acceptLastAdminSlot(controller, worker, pids, { rollback: false });
+    await acceptLastAdminSlot(controller, worker, pids, { rollback: true });
+    await inviteForExistingAdmin(controller, worker);
+    await inviteAccessChecks(controller, worker);
     await saveRosterWhileWaiting(controller, worker, pids);
     await revokeWhileWaiting(controller, worker, pids);
     await revokeWhileArchivingPlayer(controller, worker, pids);

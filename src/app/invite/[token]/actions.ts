@@ -55,7 +55,7 @@ export async function acceptInviteAction(formData: FormData) {
       id: user.id,
       display_name: deriveDisplayName(user.email, (user.user_metadata ?? undefined) as Record<string, unknown> | undefined)
     },
-    { onConflict: "id" }
+    { onConflict: "id", ignoreDuplicates: true }
   );
 
   if (ensureAdminError) {
@@ -67,13 +67,13 @@ export async function acceptInviteAction(formData: FormData) {
       supabase: privilegedSupabase,
       inviteId: invite.id,
       organizationId: invite.organization_id,
-      invitedEmail,
+      inviteToken: token,
       userId: user.id
     });
   } catch (error) {
     const failure = error instanceof InviteAcceptanceError ? error : null;
     if (failure?.invitePending) redirect(buildInvitePath(token, failure.message));
-    const message = failure?.message ?? "No pudimos confirmar el acceso. Revisá tus grupos y, si falta, pedí otra invitación.";
+    const message = failure?.message ?? "No pudimos confirmar el acceso. Revisá tus grupos y, si el grupo no aparece, volvé a abrir la invitación.";
     redirect(`/admin?view=groups&error=${encodeURIComponent(message)}`);
   }
 

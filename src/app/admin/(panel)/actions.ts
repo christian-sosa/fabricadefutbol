@@ -239,6 +239,8 @@ export async function startOrganizationSeasonAction(formData: FormData) {
   }
 }
 
+const adminCapacityMessage = "Este grupo ya alcanzó el máximo de 4 administradores, incluidas las invitaciones vigentes.";
+
 export async function inviteOrganizationAdminAction(formData: FormData) {
   let organizationQueryKey: string | undefined;
   try {
@@ -288,7 +290,7 @@ export async function inviteOrganizationAdminAction(formData: FormData) {
 
     const adminIds = (memberships ?? []).map((row) => row.admin_id);
     if (adminIds.length + availability.count >= 4) {
-      redirect(buildAdminAdminsPath(organizationQueryKey, "Este grupo ya alcanzó el máximo de 4 administradores, incluidas las invitaciones vigentes."));
+      redirect(buildAdminAdminsPath(organizationQueryKey, adminCapacityMessage));
     }
     if (await organizationAlreadyHasAdminWithEmail(adminIds, normalizedEmail)) {
       redirect(buildAdminAdminsPath(organizationQueryKey, "Ese email ya administra este grupo."));
@@ -326,6 +328,10 @@ export async function inviteOrganizationAdminAction(formData: FormData) {
       .single();
 
     if (inviteError) {
+      // Otra pestaña puede haber reservado el último lugar después de la consulta.
+      if (inviteError.code === "23514" && inviteError.message === "No hay cupo para otra invitación.") {
+        redirect(buildAdminAdminsPath(organizationQueryKey, adminCapacityMessage));
+      }
       const alreadyInvited = inviteError.code === "23505";
       redirect(
         buildAdminAdminsPath(
